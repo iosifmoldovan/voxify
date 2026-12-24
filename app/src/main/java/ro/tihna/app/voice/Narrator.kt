@@ -3,12 +3,16 @@ package ro.tihna.app.voice
 import android.content.Context
 import android.os.SystemClock
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import ro.tihna.app.data.OpenBook
 import ro.tihna.app.data.Settings
@@ -29,6 +33,7 @@ class Narrator(
     private val settings: SettingsStore,
     private val google: GoogleVoice,
     private val phone: OfflineVoice,
+    private val scope: CoroutineScope,
     private val bookDir: (String) -> File,
 ) {
     /** Why the natural voice is not being used right now, if it was asked for. */
@@ -37,13 +42,13 @@ class Narrator(
     val recorded = MutableStateFlow(0)
 
     private val shelves = ConcurrentHashMap<File, ConcurrentHashMap<String, AudioFile>>()
-    private val locks = ConcurrentHashMap<String, Mutex>()
+    private val buying = ConcurrentHashMap<File, Deferred<AudioFile>>()
     @Volatile private var pausedUntil = 0L
 
     private fun audioDir(bookId: String) = File(bookDir(bookId), "audio")
     private val rolling = File(context.cacheDir, "voice")
 
-    private fun shelf(dir: File, natural: Boolean) = shelves.getOrPut(dir) {
+    private fun shelf(dir: File, natural: Boolean) = shelves.computeIfAbsent(dir) {
         ConcurrentHashMap<String, AudioFile>().apply {
             dir.listFiles().orEmpty().forEach { f ->
                 val parts = f.name.substringBefore('.').split('_')
@@ -57,10 +62,12 @@ class Narrator(
     private fun naturalKey(chunk: Chunk, lang: Lang, voice: String) = hash("google|${lang.tag}|$voice|${chunk.pauseMs}|${chunk.spoken}")
     private fun phoneKey(chunk: Chunk, lang: Lang) = hash("phone|${lang.tag}|${chunk.pauseMs}|${chunk.spoken}")
 
-    fun saved(book: OpenBook, chunk: Chunk, voice: String): AudioFile? = shelf(audioDir(book.id), true)[naturalKey(chunk, book.content.lang, voice)]
+    fun saved(book: OpenBook, chunk: Chunk, voice: String): AudioFile? =
+        shelf(audioDir(book.id), true)[naturalKey(chunk, book.content.lang, voice)]?.takeIf { it.file.exists() }
 
     fun known(book: OpenBook, chunk: Chunk, s: Settings): AudioFile? =
-        (if (s.naturalVoice) saved(book, chunk, s.voice) else null) ?: shelf(rolling, false)[phoneKey(chunk, book.content.lang)]
+        (if (s.naturalVoice) saved(book, chunk, s.voice) else null)
+            ?: shelf(rolling, false)[phoneKey(chunk, book.content.lang)]?.takeIf { it.file.exists() }
 
     suspend fun audio(book: OpenBook, chunk: Chunk): AudioFile {
         val s = settings.now()
@@ -72,49 +79,78 @@ class Narrator(
                 } catch (e: CloudException) {
                     problem.value = e.problem
                     // Waiting out a timeout before every paragraph would make the fallback useless.
-                    pausedUntil = SystemClock.elapsedRealtime() + if (e.problem == CloudProblem.OFFLINE || e.problem == CloudProblem.BUSY) 45_000 else 300_000
+                    pausedUntil = SystemClock.elapsedRealtime() + when (e.problem) {
+                        CloudProblem.REFUSED -> 0
+                        CloudProblem.OFFLINE, CloudProblem.BUSY -> 45_000
+                        else -> 300_000
+                    }
                 }
             }
         } else problem.value = null
         return byPhone(book, chunk)
     }
 
-    /** Returns null when no key is set; throws [CloudException] when Google cannot be used. */
+    /**
+     * Returns null when no key is set; throws [CloudException] when Google cannot be used.
+     * Once asked for, a recording is finished and kept even if the listener skips on, because it is paid for.
+     */
     suspend fun natural(book: OpenBook, chunk: Chunk): AudioFile? {
-        val s = settings.now()
+        val voice = settings.now().voice
+        saved(book, chunk, voice)?.let { return it }
         val key = settings.googleKey() ?: return null
-        val shelf = shelf(audioDir(book.id), true)
-        return once(shelf, naturalKey(chunk, book.content.lang, s.voice), audioDir(book.id), "mp3", true) {
-            if (settings.now().usedThisMonth + chunk.spoken.length > s.monthlyLimit) throw CloudException(CloudProblem.LIMIT)
-            val bytes = google.mp3(chunk.spoken, book.content.lang, s.voice, key)
-            settings.addUsage(chunk.spoken.length)
-            AudioBytes.mp3WithPause(bytes, chunk.pauseMs)
-        }.also { recorded.value++ }
+        val name = File(audioDir(book.id), naturalKey(chunk, book.content.lang, voice))
+        return buying.computeIfAbsent(name) {
+            scope.async(Dispatchers.IO, CoroutineStart.LAZY) { saved(book, chunk, voice) ?: buy(name, chunk, book.content.lang, voice, key) }
+                .apply { invokeOnCompletion { buying.remove(name) } }
+        }.await()
     }
 
-    private suspend fun byPhone(book: OpenBook, chunk: Chunk): AudioFile {
+    private suspend fun buy(name: File, chunk: Chunk, lang: Lang, voice: String, key: String): AudioFile {
+        // Not mkdirs: a book deleted in the meantime must not come back as an empty folder.
+        val dir = name.parentFile!!.apply { mkdir() }
+        if (dir.usableSpace < SPACE_NEEDED) throw CloudException(CloudProblem.STORAGE)
+        val bytes = speak(chunk.spoken, lang, voice, key)
+        val file = try {
+            keep(name, AudioBytes.mp3WithPause(bytes, chunk.pauseMs), "mp3", natural = true)
+        } catch (e: IOException) {
+            throw CloudException(CloudProblem.STORAGE, e)
+        }
+        recorded.update { it + 1 }
+        return file
+    }
+
+    private suspend fun speak(text: String, lang: Lang, voice: String, key: String): ByteArray {
+        if (!settings.reserve(text.length)) throw CloudException(CloudProblem.LIMIT)
+        return try {
+            google.mp3(text, lang, voice, key)
+        } catch (e: CloudException) {
+            if (!e.maybePaid) settings.refund(text.length)
+            throw e
+        }
+    }
+
+    private suspend fun byPhone(book: OpenBook, chunk: Chunk): AudioFile = withContext(Dispatchers.IO) {
         trim()
-        return once(shelf(rolling, false), phoneKey(chunk, book.content.lang), rolling, "wav", false) {
-            AudioBytes.wavWithPause(phone.wav(chunk.spoken, book.content.lang), chunk.pauseMs)
+        val key = phoneKey(chunk, book.content.lang)
+        val ready = shelf(rolling, false)[key]?.takeIf { it.file.exists() }
+        // The least recently played recordings are dropped first.
+        ready?.file?.setLastModified(System.currentTimeMillis())
+        ready ?: AudioBytes.wavWithPause(phone.wav(chunk.spoken, book.content.lang), chunk.pauseMs).let {
+            rolling.mkdirs()
+            keep(File(rolling, key), it, "wav", natural = false)
         }
     }
 
-    private suspend fun once(shelf: ConcurrentHashMap<String, AudioFile>, key: String, dir: File, ext: String, natural: Boolean, make: suspend () -> Recording): AudioFile {
-        shelf[key]?.takeIf { it.file.exists() }?.let {
-            // The rolling cache drops the least recently played recordings first.
-            if (!natural) it.file.setLastModified(System.currentTimeMillis())
-            return it
+    private fun keep(name: File, made: Recording, ext: String, natural: Boolean): AudioFile {
+        val temp = File("$name.tmp")
+        val file = File("${name}_${made.durationMs}.$ext")
+        try {
+            temp.writeBytes(made.bytes)
+            if (!temp.renameTo(file)) throw IOException("Could not keep the recording")
+        } finally {
+            temp.delete()
         }
-        return locks.getOrPut(key) { Mutex() }.withLock {
-            shelf[key]?.takeIf { it.file.exists() } ?: withContext(Dispatchers.IO) {
-                val made = make()
-                dir.mkdirs()
-                val temp = File(dir, "$key.tmp").apply { writeBytes(made.bytes) }
-                val file = File(dir, "${key}_${made.durationMs}.$ext")
-                temp.renameTo(file)
-                AudioFile(file, made.durationMs, natural).also { shelf[key] = it }
-            }
-        }.also { locks.remove(key) }
+        return AudioFile(file, made.durationMs, natural).also { shelf(name.parentFile!!, natural)[name.name] = it }
     }
 
     private fun trim() {
@@ -141,26 +177,20 @@ class Narrator(
         return if (chunks.isEmpty()) 1f else chunks.count { saved(book, it, voice) != null }.toFloat() / chunks.size
     }
 
-    fun savedBytes(bookId: String): Long = shelf(audioDir(bookId), true).values.sumOf { it.file.length() }
-
-    fun forget(bookId: String) {
-        shelves.remove(audioDir(bookId))
-        audioDir(bookId).deleteRecursively()
-        recorded.value++
-    }
-
     suspend fun sample(lang: Lang, natural: Boolean): File {
         val text = if (lang == Lang.RO) "Într-o seară liniștită de iarnă, am deschis cartea și am început să citesc. Dincolo de fereastră, ningea ca în povești."
         else "On a quiet winter evening, I opened the book and began to read. Beyond the window, it was snowing."
-        val s = settings.now()
         val file = File(context.cacheDir, if (natural) "sample.mp3" else "sample.wav")
         val bytes = if (natural) {
             val key = settings.googleKey() ?: throw CloudException(CloudProblem.BAD_KEY)
-            google.mp3(text, lang, s.voice, key).also { settings.addUsage(text.length) }
+            speak(text, lang, settings.now().voice, key)
         } else phone.wav(text, lang)
         withContext(Dispatchers.IO) { file.writeBytes(bytes) }
         return file
     }
 
-    private companion object { const val ROLLING_LIMIT = 250L * 1024 * 1024 }
+    private companion object {
+        const val ROLLING_LIMIT = 250L * 1024 * 1024
+        const val SPACE_NEEDED = 20L * 1024 * 1024
+    }
 }

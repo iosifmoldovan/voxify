@@ -110,12 +110,20 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         }
     }
 
-    suspend fun addUsage(chars: Int) {
+    /** Counts [chars] before they are sent, so that requests in parallel cannot pass the monthly limit. False when they do not fit. */
+    suspend fun reserve(chars: Int): Boolean {
+        var fits = false
         context.store.edit { p ->
-            val used = if (p[K.month] == month()) p[K.used] ?: 0 else 0
-            p[K.month] = month()
-            p[K.used] = used + chars
+            val s = read(p)
+            fits = s.usedThisMonth + chars <= s.monthlyLimit
+            if (fits) { p[K.month] = month(); p[K.used] = s.usedThisMonth + chars }
         }
+        return fits
+    }
+
+    /** Gives back a reservation that Google did not charge for. */
+    suspend fun refund(chars: Int) {
+        context.store.edit { p -> p[K.used] = (read(p).usedThisMonth - chars).coerceAtLeast(0) }
     }
 
     suspend fun setGoogleKey(value: String?) {

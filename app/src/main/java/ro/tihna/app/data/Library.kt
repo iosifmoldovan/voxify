@@ -66,6 +66,7 @@ class Library(private val context: Context, private val db: TihnaDb, private val
     private val root = File(context.filesDir, "books")
     private val loadLock = Mutex()
     private val moveLock = Mutex()
+    private val editLock = Mutex()
     private var opened: OpenBook? = null
 
     val books = db.books().all()
@@ -93,7 +94,17 @@ class Library(private val context: Context, private val db: TihnaDb, private val
         }?.also { opened = it }
     }
 
-    fun importAll(uris: List<Uri>) = scope.launch { uris.forEach { importOne(it) } }
+    /** Removes what an import left behind when Android stopped the app in the middle of it. */
+    private val tidying = scope.launch(Dispatchers.IO) {
+        val folders = root.listFiles() ?: return@launch
+        val known = db.books().ids().toSet()
+        folders.filter { it.name !in known }.forEach { it.deleteRecursively() }
+    }
+
+    fun importAll(uris: List<Uri>) = scope.launch {
+        tidying.join()
+        uris.forEach { importOne(it) }
+    }
 
     private suspend fun importOne(uri: Uri) {
         val name = displayName(uri)
@@ -226,8 +237,8 @@ class Library(private val context: Context, private val db: TihnaDb, private val
     }
 
     /** Corrects what the narrator reads. [indexes] are the blocks of [chapter] that change. */
-    suspend fun setReadAloud(id: String, blocks: Map<Int, Set<Int>>, read: Boolean?) {
-        val current = open(id) ?: return
+    suspend fun setReadAloud(id: String, blocks: Map<Int, Set<Int>>, read: Boolean?) = editLock.withLock {
+        val current = open(id) ?: return@withLock
         val content = current.content.copy(
             chapters = current.content.chapters.mapIndexed { c, chapter ->
                 val changed = blocks[c] ?: return@mapIndexed chapter
@@ -237,6 +248,7 @@ class Library(private val context: Context, private val db: TihnaDb, private val
         store(id, content)
     }
 
+    /** Call with [editLock] held: a change starts from the content that the one before it stored. */
     private suspend fun store(id: String, content: BookContent) {
         withContext(Dispatchers.IO) {
             val target = File(dir(id), "content.json")
@@ -250,9 +262,9 @@ class Library(private val context: Context, private val db: TihnaDb, private val
         revision.value++
     }
 
-    suspend fun describe(book: Book, title: String, author: String, lang: Lang) {
+    suspend fun describe(book: Book, title: String, author: String, lang: Lang) = editLock.withLock {
         db.books().describe(book.id, title.trim().ifEmpty { book.title }, author.trim(), lang)
-        val content = open(book.id)?.content ?: return
+        val content = open(book.id)?.content ?: return@withLock
         if (content.lang != lang || content.title != title.trim() || content.author != author.trim()) store(book.id, content.copy(title = title.trim().ifEmpty { book.title }, author = author.trim(), lang = lang))
     }
 

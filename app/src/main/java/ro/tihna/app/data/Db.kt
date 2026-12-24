@@ -83,7 +83,7 @@ data class DayLog(val day: Long, val bookId: String, val readChars: Long = 0, va
 @Dao
 interface BookDao {
     @Query("SELECT * FROM books ORDER BY COALESCE(openedAt, addedAt) DESC") fun all(): Flow<List<Book>>
-    @Query("SELECT * FROM books WHERE id = :id") fun watch(id: String): Flow<Book?>
+    @Query("SELECT id FROM books") suspend fun ids(): List<String>
     @Query("SELECT * FROM books WHERE id = :id") suspend fun get(id: String): Book?
     @Query("SELECT * FROM books WHERE fingerprint = :fingerprint LIMIT 1") suspend fun byFingerprint(fingerprint: String): Book?
     @Query("SELECT * FROM books WHERE hasText = 1 AND openedAt IS NOT NULL ORDER BY openedAt DESC LIMIT 1") suspend fun lastOpened(): Book?

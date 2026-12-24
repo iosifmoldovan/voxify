@@ -8,6 +8,9 @@ import android.os.ParcelFileDescriptor
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDResources
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
@@ -81,6 +84,7 @@ object PdfExtractor {
             return out.toList()
         }
 
+        override fun processPage(page: PDPage) = super.processPage(QuickPage(page))
         override fun writeString(text: String, positions: List<TextPosition>) { glyphs += positions }
         override fun writeWordSeparator() { glyphs += null }
         override fun writeLineSeparator() = flushLine()
@@ -94,12 +98,31 @@ object PdfExtractor {
                 // Raised small digits are note references, not part of the sentence.
                 fun isNoteMark(p: TextPosition) = p.fontSizeInPt < size * 0.8f && p.yDirAdj < y - size * 0.12f && p.unicode.all { it.isDigit() || it in "*†‡,"  }
                 val text = buildString { glyphs.forEach { if (it == null) append(' ') else if (!isNoteMark(it)) append(it.unicode) } }
-                val bold = real.count { it.font?.name.orEmpty().contains("bold", ignoreCase = true) } > real.size / 2
+                val bold = real.groupingBy { it.font }.eachCount().entries.sumOf { (font, n) -> if (font?.name.orEmpty().contains("bold", ignoreCase = true)) n else 0 } > real.size / 2
                 if (text.isNotBlank()) {
-                    out += PdfLine(text.replace(Regex("\\s+"), " ").trim(), real.minOf { it.xDirAdj }, real.maxOf { it.xDirAdj + it.widthDirAdj }, y, size, bold)
+                    out += PdfLine(text.replace(space, " ").trim(), real.minOf { it.xDirAdj }, real.maxOf { it.xDirAdj + it.widthDirAdj }, y, size, bold)
                 }
             }
             glyphs.clear()
         }
     }
+
+    /** The library asks for the page size at every letter, and works it out again each time with arithmetic that is very slow on Android. */
+    private class QuickPage(private val page: PDPage) : PDPage(page.cosObject) {
+        private val box = page.cropBox.let { QuickBox(it.lowerLeftX, it.lowerLeftY, it.upperRightX, it.upperRightY) }
+        override fun getCropBox(): PDRectangle = box
+        // The original page shares its fonts with the rest of the document.
+        override fun getResources(): PDResources? = page.resources
+    }
+
+    private class QuickBox(private val left: Float, private val bottom: Float, private val right: Float, private val top: Float) : PDRectangle(left, bottom, right - left, top - bottom) {
+        override fun getLowerLeftX() = left
+        override fun getLowerLeftY() = bottom
+        override fun getUpperRightX() = right
+        override fun getUpperRightY() = top
+        override fun getWidth() = right - left
+        override fun getHeight() = top - bottom
+    }
+
+    private val space = Regex("\\s+")
 }

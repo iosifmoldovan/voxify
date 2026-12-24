@@ -34,7 +34,7 @@ class BookPlayerTest {
 
     @Before fun start() {
         val narrator = Narrator(context, freshSettings(), GoogleVoice("http://localhost:1/"), voice, world.library::dir)
-        player = BookPlayer(context, world.library, narrator, world.scope, world.db.books()::get, TestExoPlayerBuilder(context).build())
+        player = BookPlayer(context, world.library, narrator, world.scope, world.db.books()::get, world.db.books()::lastOpened, TestExoPlayerBuilder(context).build())
         fun part(name: String) = List(4) { "Paragraful ${listOf("întâi", "doi", "trei", "patru")[it]} din $name merge liniștit înainte. ".repeat(6) }.joinToString("\n\n")
         book = world.book(world.text("p.txt", "Capitolul 1\n\n${part("prima parte")}\n\nCapitolul 2\n\n${part("a doua parte")}\n\nCapitolul 3\n\n${part("a treia parte")}"))
     }

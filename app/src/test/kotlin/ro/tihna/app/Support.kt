@@ -12,10 +12,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.robolectric.Shadows.shadowOf
 import ro.tihna.app.data.Book
-import ro.tihna.app.data.ImportState
+import ro.tihna.app.data.ImportResult
 import ro.tihna.app.data.Library
 import ro.tihna.app.data.SettingsStore
 import ro.tihna.app.data.TihnaDb
@@ -46,14 +47,12 @@ class World {
         return runBlocking { result.await() }
     }
 
-    fun import(file: File): ImportState {
-        library.importSeen()
+    fun import(file: File): ImportResult {
         library.importAll(listOf(Uri.fromFile(file)))
-        waitUntil("import") { library.import.value.let { it is ImportState.Done || it is ImportState.Failed } }
-        return library.import.value
+        return run { library.importResults.first() }
     }
 
-    fun book(file: File): Book = (import(file) as ImportState.Done).let { done -> run { db.books().get(done.bookId)!! } }
+    fun book(file: File): Book = (import(file) as ImportResult.Done).let { done -> run { db.books().get(done.bookId)!! } }
 
     fun text(name: String, content: String) = File(context.cacheDir, name).apply { writeText(content) }
 }

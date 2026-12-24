@@ -27,7 +27,7 @@ class TihnaApp : Application() {
     val narrator by lazy { Narrator(this, settings, GoogleVoice(), PhoneVoice(this), library::dir) }
     val downloads by lazy { Downloads(this) }
     val player by lazy {
-        BookPlayer(this, library, narrator, scope, db.books()::get).also { p ->
+        BookPlayer(this, library, narrator, scope, db.books()::get, db.books()::lastOpened).also { p ->
             scope.launch { settings.flow.collect { p.settings = it } }
             scope.launch { library.revision.drop(1).collect { p.reload() } }
         }

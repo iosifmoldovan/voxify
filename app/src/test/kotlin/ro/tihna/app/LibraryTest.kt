@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import ro.tihna.app.data.ImportState
+import ro.tihna.app.data.ImportResult
 import ro.tihna.app.data.Source
 import ro.tihna.core.Lang
 import ro.tihna.core.Position
@@ -37,8 +37,8 @@ class LibraryTest {
 
     @Test fun `the same file is not added twice`() {
         val file = world.text("a.txt", "Capitolul 1\n\nA fost odată ca niciodată un împărat care avea trei feciori.\n")
-        val first = world.import(file) as ImportState.Done
-        val second = world.import(file) as ImportState.Done
+        val first = world.import(file) as ImportResult.Done
+        val second = world.import(file) as ImportResult.Done
         assertNull(first.note)
         assertEquals(first.bookId, second.bookId)
         assertTrue(second.note!!.contains("deja"))
@@ -46,7 +46,7 @@ class LibraryTest {
 
     @Test fun `broken files are explained and leave nothing behind`() {
         val result = world.import(File(context.cacheDir, "stricat.epub").apply { writeBytes(ByteArray(4000)) })
-        assertTrue(result is ImportState.Failed)
+        assertTrue(result is ImportResult.Failed)
         assertTrue(world.run { world.library.books.first() }.isEmpty())
         assertTrue(File(context.filesDir, "books").listFiles().orEmpty().isEmpty())
     }

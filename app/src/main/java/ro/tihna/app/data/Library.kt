@@ -13,8 +13,11 @@ import java.util.UUID
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,11 +52,11 @@ class OpenBook(val id: String, val content: BookContent) {
     private companion object { const val MAX_CHUNK = 480 }
 }
 
-sealed interface ImportState {
-    data object Idle : ImportState
-    data class Working(val name: String, val progress: Float?) : ImportState
-    data class Done(val bookId: String, val note: String?) : ImportState
-    data class Failed(val message: String) : ImportState
+data class ImportProgress(val name: String, val progress: Float?)
+
+sealed interface ImportResult {
+    data class Done(val bookId: String, val note: String?) : ImportResult
+    data class Failed(val message: String) : ImportResult
 }
 
 enum class Source { EYES, EARS }
@@ -69,9 +72,11 @@ class Library(private val context: Context, private val db: TihnaDb, private val
     val notes = db.notes().all()
     val days = db.days().all()
 
-    private val _import = MutableStateFlow<ImportState>(ImportState.Idle)
-    val import: StateFlow<ImportState> = _import
-    fun importSeen() { _import.value = ImportState.Idle }
+    private val _import = MutableStateFlow<ImportProgress?>(null)
+    val import: StateFlow<ImportProgress?> = _import
+    private val results = Channel<ImportResult>(Channel.UNLIMITED)
+    /** One result for every file, so a failure is not lost when the next file starts. */
+    val importResults: Flow<ImportResult> = results.receiveAsFlow()
 
     /** Counts edits to book content, so open screens know to reload it. */
     val revision = MutableStateFlow(0)
@@ -92,10 +97,10 @@ class Library(private val context: Context, private val db: TihnaDb, private val
 
     private suspend fun importOne(uri: Uri) {
         val name = displayName(uri)
-        _import.value = ImportState.Working(name, null)
+        _import.value = ImportProgress(name, null)
         val id = UUID.randomUUID().toString()
         val dir = dir(id)
-        _import.value = withContext(Dispatchers.IO) {
+        val result = withContext(Dispatchers.IO) {
             try {
                 dir.mkdirs()
                 val file = File(dir, "source")
@@ -115,17 +120,19 @@ class Library(private val context: Context, private val db: TihnaDb, private val
                 val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
                 db.books().byFingerprint(fingerprint)?.let {
                     dir.deleteRecursively()
-                    return@withContext ImportState.Done(it.id, "„${it.title}” este deja în bibliotecă.")
+                    return@withContext ImportResult.Done(it.id, "„${it.title}” este deja în bibliotecă.")
                 }
                 val book = parse(id, file, name, fingerprint)
                 db.books().insert(book)
-                ImportState.Done(id, if (book.hasText) null else "PDF-ul conține doar poze ale paginilor. Îl poți citi, dar deocamdată nu îl poți asculta.")
+                ImportResult.Done(id, if (book.hasText) null else "PDF-ul conține doar poze ale paginilor. Îl poți citi, dar deocamdată nu îl poți asculta.")
             } catch (e: Throwable) {
                 dir.deleteRecursively()
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                ImportState.Failed("$name: ${explain(e)}")
+                ImportResult.Failed("$name: ${explain(e)}")
             }
         }
+        _import.value = null
+        results.send(result)
     }
 
     private fun explain(e: Throwable) = when (e) {
@@ -152,7 +159,7 @@ class Library(private val context: Context, private val db: TihnaDb, private val
             BookFormat.DOCX -> DocxParser.parse(file, fallback)
             BookFormat.TXT -> TxtParser.parse(file, fallback)
             BookFormat.PDF -> {
-                val raw = PdfExtractor.read(context, file) { _import.value = ImportState.Working(name, it) }
+                val raw = PdfExtractor.read(context, file) { _import.value = ImportProgress(name, it) }
                 val cleaner = PdfCleaner(raw.pages, raw.outline)
                 hasText = cleaner.hasText
                 val lang = Language.detect(cleaner.sample)
@@ -249,7 +256,11 @@ class Library(private val context: Context, private val db: TihnaDb, private val
         if (content.lang != lang || content.title != title.trim() || content.author != author.trim()) store(book.id, content.copy(title = title.trim().ifEmpty { book.title }, author = author.trim(), lang = lang))
     }
 
-    suspend fun setFinished(id: String, finished: Boolean) = db.books().finish(id, if (finished) System.currentTimeMillis() else null)
+    suspend fun setFinished(id: String, finished: Boolean) {
+        db.books().finish(id, if (finished) System.currentTimeMillis() else null)
+        // Left at the end, the book would count as finished again as soon as it is opened.
+        if (!finished) moveTo(id, Position(), Source.EYES)
+    }
     suspend fun setGoal(id: String, deadline: LocalDate?, minutes: Int?) = db.books().setGoal(id, deadline?.toEpochDay(), minutes)
 
     suspend fun delete(book: Book) {

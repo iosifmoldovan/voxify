@@ -54,7 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import ro.tihna.app.app
 import ro.tihna.app.data.Book
-import ro.tihna.app.data.ImportState
+import ro.tihna.app.data.ImportProgress
 
 private enum class Shelf(val label: String) { ALL("Toate"), READING("În curs"), NEW("De citit"), DONE("Terminate") }
 
@@ -74,20 +74,11 @@ private val bookTypes = arrayOf(
 @Composable
 fun LibraryScreen(nav: NavHostController, padding: PaddingValues) {
     val app = LocalContext.current.app
-    val message = LocalMessage.current
     val books by app.library.books.collectAsStateWithLifecycle(null)
     val import by app.library.import.collectAsStateWithLifecycle()
     var shelf by rememberSaveable { mutableStateOf(Shelf.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) app.library.importAll(it) }
-
-    LaunchedEffect(import) {
-        when (val state = import) {
-            is ImportState.Done -> { state.note?.let(message); app.library.importSeen() }
-            is ImportState.Failed -> { message(state.message); app.library.importSeen() }
-            else -> Unit
-        }
-    }
 
     val all = books ?: return
     val shown = all.filter { it.on(shelf) && (query.isBlank() || it.title.contains(query, true) || it.author.contains(query, true)) }
@@ -107,9 +98,9 @@ fun LibraryScreen(nav: NavHostController, padding: PaddingValues) {
                 }
             }
         }
-        (import as? ImportState.Working)?.let { state -> full { ImportCard(state) } }
+        import?.let { state -> full { ImportCard(state) } }
         if (all.isEmpty()) {
-            if (import !is ImportState.Working) full {
+            if (import == null) full {
                 EmptyState(Icons.Rounded.AutoStories, "Raftul te așteaptă", "Adaugă cărțile tale în format EPUB, PDF, DOCX sau TXT. Le poți citi sau asculta, iar aplicația ține minte unde ai rămas.") {
                     Button({ picker.launch(bookTypes) }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Adaugă prima carte") }
                 }
@@ -146,7 +137,7 @@ fun LibraryScreen(nav: NavHostController, padding: PaddingValues) {
 }
 
 @Composable
-private fun ImportCard(state: ImportState.Working) = Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+private fun ImportCard(state: ImportProgress) = Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
     Column(Modifier.fillMaxWidth().padding(18.dp)) {
         Text("Pregătesc „${state.name}”", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text("Caut capitolele și separ textul de numere de pagină, antete și note.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

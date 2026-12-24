@@ -49,6 +49,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
 import ro.tihna.app.app
+import ro.tihna.app.data.ImportResult
 import ro.tihna.app.data.Settings
 import ro.tihna.app.player.NowPlaying
 import ro.tihna.core.Position
@@ -82,6 +83,15 @@ fun TihnaRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotifica
         }
     }
     LaunchedEffect(now?.playing) { if (now?.playing == true) askNotifications() }
+
+    LaunchedEffect(Unit) {
+        app.library.importResults.collect { result ->
+            when (result) {
+                is ImportResult.Done -> result.note?.let(message)
+                is ImportResult.Failed -> message(result.message)
+            }
+        }
+    }
 
     CompositionLocalProvider(LocalMessage provides message) {
         Scaffold(

@@ -84,6 +84,7 @@ class BookPlayer(
     private val narrator: Narrator,
     private val scope: CoroutineScope,
     private val bookById: suspend (String) -> Book?,
+    private val lastBook: suspend () -> Book?,
     inner: ExoPlayer? = null,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
     private class Loaded(val book: Book, val open: OpenBook)
@@ -146,7 +147,15 @@ class BookPlayer(
 
     fun play(book: Book, at: Position = book.position) = openAt(book, at, play = true)
 
-    private fun openAt(book: Book, at: Position, play: Boolean) {
+    /** Brings back the last book, paused, after Android has closed the app. False when there is none. */
+    suspend fun reopenLast(): Boolean {
+        if (loaded != null) return true
+        openAt(lastBook() ?: return false, play = false)
+        loading?.join()
+        return loaded != null
+    }
+
+    private fun openAt(book: Book, at: Position = book.position, play: Boolean) {
         loading?.cancel()
         save()
         wantsToPlay = play

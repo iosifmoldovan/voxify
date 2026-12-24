@@ -2,6 +2,8 @@ package ro.tihna.app
 
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import ro.tihna.app.data.ImportResult
+import ro.tihna.app.data.Library
 import ro.tihna.app.data.Source
 import ro.tihna.core.Lang
 import ro.tihna.core.Position
@@ -73,5 +76,20 @@ class LibraryTest {
         assertTrue(open.chunks(0).any { "A doua" in it.spoken })
         world.run { world.library.moveTo(book.id, Position(0, Int.MAX_VALUE), Source.EYES) }
         assertTrue(world.run { world.db.books().get(book.id)!! }.isFinished)
+    }
+
+    @Test fun `two corrections at the same time are both kept`() {
+        val book = world.book(world.text("d.txt", "Prima propoziție a cărții este aceasta.\n\nA doua propoziție vine imediat după ea."))
+        world.run { listOf(0, 1).map { world.scope.async { world.library.setReadAloud(book.id, mapOf(0 to setOf(it)), false) } }.awaitAll() }
+        assertTrue(world.run { world.library.open(book.id)!! }.content.chapters[0].blocks.all { it.readAloud == false })
+    }
+
+    @Test fun `folders left by an interrupted import are removed at the next start`() {
+        val book = world.book(world.text("e.txt", "O carte care rămâne în bibliotecă și după repornire."))
+        val leftover = world.library.dir("intrerupta").apply { mkdirs() }
+        File(leftover, "source").writeText("copie")
+        Library(context, world.db, world.scope)
+        waitUntil("the clean-up") { !leftover.exists() }
+        assertTrue(world.library.source(book).exists())
     }
 }

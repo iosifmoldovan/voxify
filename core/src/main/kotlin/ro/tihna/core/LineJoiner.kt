@@ -48,14 +48,18 @@ internal class LineJoiner(lines: Sequence<String>) {
         val printed = out.substring(start, out.length - 1)
         val head = printed.lowercase()
         val tail = next.takeWhile { it.isLetter() }.lowercase()
+        // Typesetters never leave a single letter behind: "a-" + "i", "combătut-" + "o".
+        if (head.length == 1 || tail.length == 1) return true
         val whole = count(head + tail)
         val hyphened = count("$head-$tail")
         if (whole != hyphened) return hyphened > whole
         return when {
-            head.length == 1 || head in elided || tail in endings -> true
+            head in elided || tail in endings -> true
             tail == "lea" -> Numbers.roman(printed) != null
             // "spunându-" + "și"
             tail in enclitics -> head.endsWith("ndu") || knows(head)
+            // "drumul-" + "de-fier"
+            next.getOrNull(tail.length) == '-' && knows(head) && knows(tail) -> true
             else -> head.length >= 4 && tail.length >= 4 && knows(head) && knows(tail)
         }
     }

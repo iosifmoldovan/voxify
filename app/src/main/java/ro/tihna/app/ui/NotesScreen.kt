@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.IosShare
@@ -32,7 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +54,18 @@ import ro.tihna.app.data.Note
 import ro.tihna.app.data.NoteKind
 
 val highlightColors = listOf(Color(0xFFF2BC4B), Color(0xFF6FBF9B), Color(0xFFE58A7B))
+
+val NoteSaver = listSaver<Note?, Any>(
+    save = { n -> if (n == null) emptyList() else listOf(n.id, n.bookId, n.kind.name, n.chapter, n.block, n.start, n.endBlock, n.end, n.quote, n.text, n.color, n.createdAt) },
+    restore = { saved ->
+        if (saved.isEmpty()) null
+        else Note(
+            id = saved[0] as Long, bookId = saved[1] as String, kind = NoteKind.valueOf(saved[2] as String),
+            chapter = saved[3] as Int, block = saved[4] as Int, start = saved[5] as Int, endBlock = saved[6] as Int, end = saved[7] as Int,
+            quote = saved[8] as String, text = saved[9] as String, color = saved[10] as Int, createdAt = saved[11] as Long,
+        )
+    },
+)
 
 private fun NoteKind.label() = when (this) { NoteKind.HIGHLIGHT -> "Subliniere"; NoteKind.NOTE -> "Notiță"; NoteKind.BOOKMARK -> "Semn de carte" }
 
@@ -77,7 +91,7 @@ fun NotesScreen(nav: NavHostController, padding: PaddingValues) {
     val notes = app.library.notes.collectAsStateWithLifecycle(null).value ?: return
     var bookId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    var editing by remember { mutableStateOf<Note?>(null) }
+    var editing by rememberSaveable(stateSaver = NoteSaver) { mutableStateOf<Note?>(null) }
     val filter = bookId?.takeIf { id -> notes.any { it.bookId == id } }
     val shown = notes.filter { (filter == null || it.bookId == filter) && (query.isBlank() || it.quote.contains(query, true) || it.text.contains(query, true)) }
 
@@ -107,7 +121,7 @@ fun NotesScreen(nav: NavHostController, padding: PaddingValues) {
             NoteCard(note, books.firstOrNull { it.id == note.bookId }?.title.orEmpty(), { nav.reader(note.bookId, note.position) }) { editing = note }
         }
     }
-    editing?.let { NoteDialog(it, isNew = false) { editing = null } }
+    editing?.let { NoteDialog(it) { editing = null } }
 }
 
 @Composable
@@ -126,13 +140,14 @@ private fun NoteCard(note: Note, title: String, onOpen: () -> Unit, onEdit: () -
 }
 
 @Composable
-fun NoteDialog(note: Note, isNew: Boolean, onClose: () -> Unit) {
+fun NoteDialog(note: Note, onClose: () -> Unit) {
     val app = LocalContext.current.app
+    val isNew = note.id == 0L
     var text by rememberSaveable { mutableStateOf(note.text) }
     AlertDialog(
         onClose, title = { Text(if (isNew) "Notiță nouă" else "Notiță") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(note.quote, Modifier.padding(bottom = 12.dp), fontFamily = Literata, fontStyle = FontStyle.Italic, maxLines = 5, overflow = TextOverflow.Ellipsis)
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Ce vrei să ții minte?") }, minLines = 3)
             }
@@ -145,10 +160,8 @@ fun NoteDialog(note: Note, isNew: Boolean, onClose: () -> Unit) {
             }) { Text("Salvează") }
         },
         dismissButton = {
-            Row {
-                if (!isNew) TextButton({ app.scope.launch { app.library.deleteNote(note) }; onClose() }) { Text("Șterge", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClose) { Text("Renunță") }
-            }
+            if (!isNew) TextButton({ app.scope.launch { app.library.deleteNote(note) }; onClose() }) { Text("Șterge", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClose) { Text("Renunță") }
         },
     )
 }

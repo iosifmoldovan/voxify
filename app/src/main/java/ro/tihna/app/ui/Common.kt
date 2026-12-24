@@ -1,24 +1,44 @@
 package ro.tihna.app.ui
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderColors
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,22 +47,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.absoluteValue
+import kotlinx.coroutines.delay
 import ro.tihna.app.app
 import ro.tihna.app.data.Book
-import ro.tihna.core.ReadingPlan
 
 /** Shows a short message at the bottom of the screen, from anywhere. */
 val LocalMessage = staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -88,24 +110,61 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) = Text(text, modifier.padding(top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleLarge)
 
-private val romanian = Locale.forLanguageTag("ro-RO")
-fun LocalDate.pretty(): String = format(DateTimeFormatter.ofPattern(if (year == LocalDate.now().year) "d MMMM" else "d MMMM yyyy", romanian))
-fun Long.prettyDate(): String = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate().pretty()
-
-fun clock(ms: Long): String {
-    val s = ms / 1000
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+@Composable
+fun BackButton(nav: NavHostController, icon: ImageVector = Icons.AutoMirrored.Rounded.ArrowBack, label: String = "Înapoi") {
+    // A second tap during the closing animation would close the next screen as well.
+    val back = dropUnlessResumed { nav.popBackStack() }
+    IconButton(back) { Icon(icon, label, Modifier.size(if (icon == Icons.AutoMirrored.Rounded.ArrowBack) 24.dp else 32.dp)) }
 }
 
-/** Romanian puts "de" between the number and the noun from 20 on, except after 1–19 endings. */
-fun count(n: Long, one: String, many: String): String = when {
-    n == 1L -> "1 $one"
-    n == 0L || n % 100 in 1..19 -> "$n $many"
-    else -> "$n de $many"
+/** The part of the screen's edges taken by system bars and the camera. */
+@Composable
+fun safe(sides: WindowInsetsSides): WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(sides)
+
+/** Makes the system icons readable on what is behind them. */
+@Composable
+fun SystemBars(lightTop: Boolean, lightBottom: Boolean = lightTop) {
+    val view = LocalView.current
+    DisposableEffect(lightTop, lightBottom) {
+        val bars = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) } ?: return@DisposableEffect onDispose {}
+        val before = bars.isAppearanceLightStatusBars to bars.isAppearanceLightNavigationBars
+        bars.isAppearanceLightStatusBars = lightTop
+        bars.isAppearanceLightNavigationBars = lightBottom
+        onDispose { bars.isAppearanceLightStatusBars = before.first; bars.isAppearanceLightNavigationBars = before.second }
+    }
 }
 
-fun minutesOf(chars: Long): Long = (chars + ReadingPlan.CHARS_PER_MINUTE - 1) / ReadingPlan.CHARS_PER_MINUTE
-fun pagesOf(chars: Long): Long = (chars + ReadingPlan.CHARS_PER_PAGE - 1) / ReadingPlan.CHARS_PER_PAGE
-fun duration(minutes: Long): String = if (minutes < 60) "$minutes min" else "${minutes / 60} h" + if (minutes % 60 == 0L) "" else " ${minutes % 60} min"
-fun percent(f: Float): String = "${(f * 100).toInt()}%"
-fun megabytes(bytes: Long): String = "${(bytes / 1_000_000.0).let { if (it < 10) "%.1f".format(romanian, it) else it.toInt().toString() }} MB"
+/** Keeps the screen lit while someone is reading: until [progress] has stood still for five minutes. */
+@Composable
+fun KeepScreenOn(progress: Any?) {
+    val view = LocalView.current
+    LaunchedEffect(progress) {
+        view.keepScreenOn = true
+        delay(5 * 60_000)
+        view.keepScreenOn = false
+    }
+    DisposableEffect(Unit) { onDispose { view.keepScreenOn = false } }
+}
+
+/** A slider that stops at [steps] places between the ends and reports only real changes. */
+@Composable
+fun StepSlider(
+    label: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int, modifier: Modifier = Modifier,
+    colors: SliderColors = SliderDefaults.colors(), onFinished: (() -> Unit)? = null, onChange: (Float) -> Unit,
+) {
+    val state = rememberSliderState(value, steps, range)
+    LaunchedEffect(value) { if (state.value != value) state.value = value }
+    Slider(
+        state, { v -> if (v != state.value) { state.value = v; onChange(v) } },
+        modifier.semantics { contentDescription = label },
+        onValueChangeFinished = onFinished, colors = colors,
+    )
+}
+
+/** A whole row that works as one switch, so that it is easy to hit and says what it is for. */
+@Composable
+fun SwitchRow(on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, text: @Composable ColumnScope.() -> Unit) =
+    Row(modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp), content = text)
+        Switch(on, null)
+    }

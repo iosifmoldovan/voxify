@@ -1,0 +1,54 @@
+# Tihnă
+
+A personal library for Android: add your own books, read them, or have them read to you like an audiobook. Reading and listening share one position, so you can stop reading at home and continue listening in the car.
+
+The interface is in Romanian. Books can be in Romanian or English.
+
+## What it does
+
+- **Library**: imports EPUB, PDF, DOCX and TXT files, with covers, authors, progress and shelves.
+- **Clean text**: page numbers, running headers, footnotes, contents, imprint and bibliography are recognised and not read aloud. Every skipped passage is listed in the app and can be put back.
+- **Listening**: natural Google voice (Chirp 3 HD) or the phone's own voice, chapters, speed, 15-second skips, sleep timer, lock screen and headset controls. Chapters can be recorded in advance for use without internet.
+- **Reading**: fonts, sizes and paper colours, plus the original pages of a PDF.
+- **Notes**: highlights, notes and bookmarks, also while listening, with export.
+- **Reading plan**: by finish date or minutes per day, with a daily reminder.
+
+Books protected by DRM and Kindle files cannot be opened. Scanned PDFs can be looked at but not listened to.
+
+## Run it
+
+Requirements: JDK 21 and the Android SDK (platform 37.2). Put the SDK path in `local.properties`:
+
+```properties
+sdk.dir=/path/to/Android/Sdk
+```
+
+```bash
+./gradlew :app:installDebug                    # install on a connected phone or emulator
+./gradlew :core:test :app:testDebugUnitTest    # tests
+./gradlew :app:assembleRelease                 # app/build/outputs/apk/release/app-release.apk
+```
+
+The release build is signed with the key described in `signing.properties` (or the file named by the `TIHNA_SIGNING` environment variable) and falls back to the debug key:
+
+```properties
+storeFile=/path/to/key.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Keep this key outside the repository and do not lose it: Android only installs an update over the existing app when both are signed with the same key.
+
+## The natural voice
+
+The app works at once with the phone's voice. For the natural voice, create a Google Cloud API key with the Text-to-Speech API enabled and enter it in Settings. The key is encrypted on the phone and is not included in backups.
+
+Google bills per character after a free monthly amount ([pricing](https://cloud.google.com/text-to-speech/pricing)). The app counts characters and stops at the monthly limit set in Settings; each passage is recorded once and kept with the book.
+
+## Structure
+
+- `core`: plain Kotlin with no Android code. Book parsing, text clean-up, what to say and how, and the reading plan. Kept separate so that an iPhone version could reuse it.
+- `app`: the Android app. `data` (storage, import), `voice` (Google and phone voices), `player` (playback), `work` (downloads, reminder), `ui` (Compose screens).
+
+Fonts and their licences are in `licenses`.

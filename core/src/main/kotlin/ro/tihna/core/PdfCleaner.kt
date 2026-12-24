@@ -33,7 +33,7 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
         }.sorted()
         pitch = gaps.getOrNull(gaps.size / 2) ?: (bodySize * 1.3f)
         lines.flatten().forEach { line ->
-            wordPattern.findAll(line.text.lowercase()).forEach { vocabulary.merge(it.value, 1, Int::plus) }
+            Language.words(line.text.lowercase(), hyphenated = true) { vocabulary.merge(it, 1, Int::plus) }
         }
     }
 
@@ -59,16 +59,17 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
 
     private fun markFurniture() {
         val edges = lines.flatMap { page -> edgeLines(page).filter { isTop(it) || isBottom(it) } }
-        fun key(line: Line) = "${line.text.lowercase().replace(Regex("\\d+"), "#")}|${(line.src.y / 8).roundToInt()}"
+        fun key(line: Line) = "${line.text.lowercase().replace(digits, "#")}|${(line.src.y / 8).roundToInt()}"
         fun band(line: Line) = (line.src.y / 8).roundToInt()
 
-        val counts = edges.groupingBy(::key).eachCount()
+        val keys = edges.associateWith(::key)
+        val counts = keys.values.groupingBy { it }.eachCount()
         val numeric = edges.filter { pageNumber.matches(it.text) && it.src.size <= bodySize * 1.2f }
         val numericBands = numeric.groupingBy(::band).eachCount()
         for (line in numeric) {
             if (isBottom(line) || (numericBands[band(line)] ?: 0) >= 3) line.skip = SkipReason.PAGE_NUMBER
         }
-        val repeated = edges.filter { it.skip == null && (counts[key(it)] ?: 0) >= 3 }
+        val repeated = edges.filter { it.skip == null && (counts[keys[it]] ?: 0) >= 3 }
         repeated.forEach { it.skip = SkipReason.HEADER_FOOTER }
         // A running header names the current chapter, so short chapters never repeat it often enough on their own.
         val bands = repeated.groupingBy(::band).eachCount().filter { it.value >= max(4, pages.size * 2 / 5) }.keys
@@ -331,7 +332,7 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
     }
 
     private companion object {
-        val wordPattern = Regex("\\p{L}+(?:-\\p{L}+)*")
+        val digits = Regex("\\d+")
         val pageNumber = Regex("^[-–—~|\\s]*(?:(?:pagina|pag\\.|page)\\s*)?(?:\\d{1,4}|[ivxl]{1,7})(?:\\s*(?:/|din|of)\\s*\\d{1,4})?[-–—~|\\s]*$", RegexOption.IGNORE_CASE)
         val leader = Regex("(?:\\s?[.…·_]){4,}\\s*(?:\\d{1,4}|[ivxl]+)\\s*$")
         val endsInNumber = Regex("\\D\\s*\\d{1,4}\\s*$")

@@ -246,7 +246,7 @@ class Library(private val context: Context, private val db: TihnaDb, private val
     suspend fun describe(book: Book, title: String, author: String, lang: Lang) {
         db.books().describe(book.id, title.trim().ifEmpty { book.title }, author.trim(), lang)
         val content = open(book.id)?.content ?: return
-        if (content.lang != lang || content.title != title) store(book.id, content.copy(title = title.trim().ifEmpty { book.title }, author = author.trim(), lang = lang))
+        if (content.lang != lang || content.title != title.trim() || content.author != author.trim()) store(book.id, content.copy(title = title.trim().ifEmpty { book.title }, author = author.trim(), lang = lang))
     }
 
     suspend fun setFinished(id: String, finished: Boolean) = db.books().finish(id, if (finished) System.currentTimeMillis() else null)

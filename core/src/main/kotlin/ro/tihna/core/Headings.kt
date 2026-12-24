@@ -13,11 +13,13 @@ internal object Headings {
     private val imprint = Regex("\\bISBN\\b|©|\\bcopyright\\b|Descrierea CIP|All rights reserved|Toate drepturile", RegexOption.IGNORE_CASE)
 
     fun isChapter(text: String) = text.length < 90 && chapter.matches(text.trim())
-    fun isReferences(text: String) = references.matches(clean(text))
-    fun isContents(text: String) = contents.matches(clean(text))
+    fun isReferences(text: String) = text.length < 90 && references.matches(clean(text))
+    fun isContents(text: String) = text.length < 90 && contents.matches(clean(text))
     fun isImprint(text: String) = imprint.containsMatchIn(text)
 
-    private fun clean(text: String) = text.trim().trim('.', ':', ' ').replace(Regex("^[\\dIVX]+[.)]\\s*"), "")
+    private val number = Regex("^[\\dIVX]+[.)]\\s*")
+
+    private fun clean(text: String) = text.trim().trim('.', ':', ' ').replace(number, "")
 }
 
 /** Books without usable chapters are cut into parts so that navigation still works. */

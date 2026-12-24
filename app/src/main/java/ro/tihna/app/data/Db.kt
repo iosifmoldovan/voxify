@@ -7,9 +7,11 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
@@ -107,11 +109,16 @@ interface NoteDao {
 @Dao
 interface DayDao {
     @Query("SELECT * FROM days") fun all(): Flow<List<DayLog>>
-    @Query(
-        "INSERT INTO days(day, bookId, readChars, heardChars) VALUES(:day, :bookId, :read, :heard) " +
-            "ON CONFLICT(day, bookId) DO UPDATE SET readChars = readChars + :read, heardChars = heardChars + :heard",
-    )
-    suspend fun add(day: Long, bookId: String, read: Long, heard: Long)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun begin(log: DayLog)
+    @Query("UPDATE days SET readChars = readChars + :read, heardChars = heardChars + :heard WHERE day = :day AND bookId = :bookId")
+    suspend fun increase(day: Long, bookId: String, read: Long, heard: Long)
+
+    /** Two steps, because SQLite on Android 10 and older has no upsert. */
+    @Transaction
+    suspend fun add(day: Long, bookId: String, read: Long, heard: Long) {
+        begin(DayLog(day, bookId))
+        increase(day, bookId, read, heard)
+    }
 }
 
 @Database(entities = [Book::class, Note::class, DayLog::class], version = 1)

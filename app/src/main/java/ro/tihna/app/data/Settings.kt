@@ -46,7 +46,12 @@ data class Settings(
 
 private val Context.store by preferencesDataStore("settings")
 
-class SettingsStore(private val context: Context) {
+interface Vault {
+    fun seal(text: String): String
+    fun open(sealed: String): String?
+}
+
+class SettingsStore(private val context: Context, private val vault: Vault = KeyVault) {
     private object K {
         val natural = booleanPreferencesKey("natural")
         val key = stringPreferencesKey("google_key")
@@ -115,15 +120,15 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setGoogleKey(value: String?) {
         context.store.edit { p ->
-            if (value.isNullOrBlank()) p.remove(K.key) else p[K.key] = KeyVault.seal(value.trim())
+            if (value.isNullOrBlank()) p.remove(K.key) else p[K.key] = vault.seal(value.trim())
         }
     }
 
-    suspend fun googleKey(): String? = context.store.data.first()[K.key]?.let(KeyVault::open)
+    suspend fun googleKey(): String? = context.store.data.first()[K.key]?.let(vault::open)
 }
 
 /** Keeps the API key readable only by this app on this phone. */
-private object KeyVault {
+object KeyVault : Vault {
     private const val ALIAS = "tihna-google-key"
     private const val MODE = "AES/GCM/NoPadding"
 
@@ -139,12 +144,12 @@ private object KeyVault {
         }
     }
 
-    fun seal(text: String): String {
+    override fun seal(text: String): String {
         val cipher = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, secret()) }
         return Base64.encodeToString(cipher.iv + cipher.doFinal(text.toByteArray()), Base64.NO_WRAP)
     }
 
-    fun open(sealed: String): String? = try {
+    override fun open(sealed: String): String? = try {
         val data = Base64.decode(sealed, Base64.NO_WRAP)
         val cipher = Cipher.getInstance(MODE).apply { init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, data, 0, 12)) }
         String(cipher.doFinal(data, 12, data.size - 12))

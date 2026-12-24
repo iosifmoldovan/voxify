@@ -100,7 +100,11 @@ class Narrator(
     }
 
     private suspend fun once(shelf: ConcurrentHashMap<String, AudioFile>, key: String, dir: File, ext: String, natural: Boolean, make: suspend () -> Recording): AudioFile {
-        shelf[key]?.takeIf { it.file.exists() }?.let { return it }
+        shelf[key]?.takeIf { it.file.exists() }?.let {
+            // The rolling cache drops the least recently played recordings first.
+            if (!natural) it.file.setLastModified(System.currentTimeMillis())
+            return it
+        }
         return locks.getOrPut(key) { Mutex() }.withLock {
             shelf[key]?.takeIf { it.file.exists() } ?: withContext(Dispatchers.IO) {
                 val made = make()

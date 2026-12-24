@@ -86,14 +86,16 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
         }
     }
 
+    private fun hasLeader(text: String) = text.count { it in ".…·_" } >= 4 && leader.containsMatchIn(text)
+
     private fun markContents() {
         var inContents = false
         for ((p, page) in lines.withIndex()) {
             val open = page.filter { it.skip == null }
             if (open.isEmpty()) continue
             val title = open.indexOfFirst { Headings.isContents(it.text) }
-            val leaders = open.count { leader.containsMatchIn(it.text) }
-            val numbered = open.count { endsInNumber.containsMatchIn(it.text) }
+            val leaders = open.count { hasLeader(it.text) }
+            val numbered = open.count { endsInNumber(it.text) }
             val nearEdge = p < max(20, lines.size / 5) || p > lines.size * 0.9
             when {
                 title >= 0 && nearEdge && (leaders >= 2 || numbered >= (open.size - title) * 0.4) -> {
@@ -157,7 +159,7 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
         fun closeParagraph() {
             val text = paragraph.toString().trim()
             if (text.isNotEmpty()) {
-                val kind = if (sceneBreak.matches(text)) BlockKind.SCENE_BREAK else paragraphKind
+                val kind = if (isSceneBreak(text)) BlockKind.SCENE_BREAK else paragraphKind
                 blocks += Block(kind, text, paragraphPage, if (references) SkipReason.BIBLIOGRAPHY else null)
             }
             paragraph.clear()
@@ -223,9 +225,9 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
                         if (next.skip == null && next.heading && close && alike) run += next else break
                     }
                     var text = run.map { it.text }.reduce { a, b ->
-                        if (Headings.isChapter(a) || chapterNumber.matches(a)) "$a. $b".replace(Regex("([.:!?])\\. "), "$1 ") else joinLines(a, b)
+                        if (Headings.isChapter(a) || chapterNumber.matches(a)) a + (if (a.last() in ".:!?") " " else ". ") + b else joinLines(a, b)
                     }
-                    text = text.replace(Regex("\\s+"), " ")
+                    text = squeeze(text)
                     val mark = due.firstOrNull { m -> sameTitle(text, m.title) || run.any { sameTitle(it.text, m.title) } }
                     val prominent = !bodySeen && line.src.size >= bodySize * 1.3f && line.src.y < pages[p].height * 0.5f
                     val starts = when {
@@ -248,7 +250,7 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
                 if (previous == null || startsParagraph(previous, line, left, right, indents)) {
                     closeParagraph()
                     paragraphPage = p
-                    if (bullet.containsMatchIn(line.text)) paragraphKind = BlockKind.LIST_ITEM
+                    if (line.text[0] in BULLETS) paragraphKind = BlockKind.LIST_ITEM
                     paragraph.append(line.text)
                 } else {
                     val textWidth = right - left
@@ -298,9 +300,9 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
         val gap = samePage && line.src.y - previous.src.y > pitch * 1.45f
         val shortBefore = samePage && previous.src.right < right - (right - left) * 0.1f
         val continues = line.text.first().isLowerCase()
-        if (bullet.containsMatchIn(line.text) && (ended || samePage)) return true
-        if (dialogue.containsMatchIn(line.text) && ended) return true
-        if (sceneBreak.matches(line.text) || sceneBreak.matches(previous.text)) return true
+        if (line.text[0] in BULLETS && (ended || samePage)) return true
+        if (line.text[0] in DASHES && line.text.length > 1 && ended) return true
+        if (isSceneBreak(line.text) || isSceneBreak(previous.text)) return true
         if (continues && !ended) return false
         if (gap) return true
         if (indents && isIndented(line, left) && !isIndented(previous, left)) return true
@@ -335,12 +337,10 @@ class PdfCleaner(private val pages: List<PdfPage>, private val outline: List<Pdf
         val digits = Regex("\\d+")
         val pageNumber = Regex("^[-–—~|\\s]*(?:(?:pagina|pag\\.|page)\\s*)?(?:\\d{1,4}|[ivxl]{1,7})(?:\\s*(?:/|din|of)\\s*\\d{1,4})?[-–—~|\\s]*$", RegexOption.IGNORE_CASE)
         val leader = Regex("(?:\\s?[.…·_]){4,}\\s*(?:\\d{1,4}|[ivxl]+)\\s*$")
-        val endsInNumber = Regex("\\D\\s*\\d{1,4}\\s*$")
         val noteStart = Regex("^\\s*(?:\\d{1,3}|\\*{1,3}|[†‡])[\\s.)]*\\S")
         val chapterNumber = Regex("^(?:\\d{1,3}|[IVXLC]{1,7})\\.?$")
-        val sceneBreak = Regex("^\\s*(?:[*⁂•~·#–—-]\\s*){1,7}$")
-        val bullet = Regex("^\\s*[•▪◦●]\\s*")
-        val dialogue = Regex("^\\s*[–—-]\\s*\\S")
+        const val BULLETS = "•▪◦●"
+        const val DASHES = "–—-"
         val clitics = setOf(
             "într", "dintr", "printr", "s", "n", "l", "m", "v", "i", "mi", "ți", "și", "ne", "le", "te", "se", "nu", "să", "de", "ce", "ca", "c", "d", "ș", "p", "ar", "am", "ați", "aș", "au", "a",
         )

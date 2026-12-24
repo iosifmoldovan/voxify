@@ -5,21 +5,24 @@ internal object Headings {
         "^(capitolul|cap\\.|partea|cartea|chapter|part|book|prolog|prologue|epilog|epilogue|introducere|introduction|prefață|preface|cuvânt înainte|foreword|încheiere|concluzii|conclusion|postfață|afterword)\\b.*",
         ignoreCase = true,
     )
-    private val references = Regex(
-        "^(bibliografie( selectivă)?|bibliography|references|referințe( bibliografice)?|works cited|index|indice( de nume)?|note( bibliografice)?|notes|endnotes|note de final)$",
-        RegexOption.IGNORE_CASE,
+    private val references = setOf(
+        "bibliografie", "bibliografie selectivă", "bibliography", "references", "referințe", "referințe bibliografice", "works cited",
+        "index", "indice", "indice de nume", "note", "note bibliografice", "notes", "endnotes", "note de final",
     )
-    private val contents = Regex("^(cuprins(ul)?|contents|table of contents|tabla de materii|sumar)$", RegexOption.IGNORE_CASE)
+    private val contents = setOf("cuprins", "cuprinsul", "contents", "table of contents", "tabla de materii", "sumar")
     private val imprint = Regex("\\bISBN\\b|©|\\bcopyright\\b|Descrierea CIP|All rights reserved|Toate drepturile", RegexOption.IGNORE_CASE)
 
-    fun isChapter(text: String) = text.length < 90 && chapter.matches(text.trim())
-    fun isReferences(text: String) = text.length < 90 && references.matches(clean(text))
-    fun isContents(text: String) = text.length < 90 && contents.matches(clean(text))
+    fun isChapter(text: String) = text.length < 90 && text.trimStart().let { it.isNotEmpty() && it[0] in "cpbeifCPBEIFîÎ" } && chapter.matches(text.trim())
+    fun isReferences(text: String) = text.length < 90 && clean(text) in references
+    fun isContents(text: String) = text.length < 90 && clean(text) in contents
     fun isImprint(text: String) = imprint.containsMatchIn(text)
 
-    private val number = Regex("^[\\dIVX]+[.)]\\s*")
-
-    private fun clean(text: String) = text.trim().trim('.', ':', ' ').replace(number, "")
+    /** Drops the numbering in "IV. Bibliografie" and the full stop or colon after a title. */
+    private fun clean(text: String): String {
+        val bare = text.trim().trim('.', ':', ' ')
+        val number = bare.takeWhile { it.isDigit() || it in "IVX" }.length
+        return (if (number in 1 until bare.length && bare[number] in ".)") bare.substring(number + 1).trimStart() else bare).lowercase()
+    }
 }
 
 /** Books without usable chapters are cut into parts so that navigation still works. */

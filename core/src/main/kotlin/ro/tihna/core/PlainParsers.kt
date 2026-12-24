@@ -69,17 +69,31 @@ object TxtParser {
     fun parse(file: File, fallbackTitle: String): ParsedBook {
         val text = decode(file.readBytes()).replace("\r\n", "\n").replace('\r', '\n').trim('\uFEFF', ' ', '\n')
         if (text.isBlank()) throw UnreadableBookException("Empty text")
-        val hasBlankLines = Regex("\\n\\s*\\n").findAll(text).take(3).count() >= 3
-        val paragraphs = if (hasBlankLines) text.split(Regex("\\n\\s*\\n")).map { it.lines().joinToString(" ") { l -> l.trim() } } else text.lines()
+        val lines = text.lines()
+        val gaps = lines.indices.count { it > 0 && lines[it].isBlank() && lines[it - 1].isNotBlank() }
+        val paragraphs = if (gaps >= 3) groups(lines).map { it.joinToString(" ") { l -> l.trim() } } else lines
         val blocks = paragraphs.map { Language.fixDiacritics(it.trim()) }.filter { it.isNotEmpty() }.map {
             when {
-                Regex("^(?:[*#~–—-]\\s*){1,7}$").matches(it) -> Block(BlockKind.SCENE_BREAK, it)
+                isSceneBreak(it) -> Block(BlockKind.SCENE_BREAK, it)
                 Headings.isChapter(it) && it.length < 60 && it.last() !in ".,;" || Headings.isReferences(it) -> Block(BlockKind.HEADING, it)
                 else -> Block(BlockKind.PARAGRAPH, it)
             }
         }
         val lang = Language.detect(text)
         return ParsedBook(BookContent(fallbackTitle, "", lang, chaptersFrom(blocks, lang)), null)
+    }
+
+    /** Runs of lines between blank ones. */
+    private fun groups(lines: List<String>): List<List<String>> {
+        val out = ArrayList<ArrayList<String>>()
+        var open = false
+        for (line in lines) {
+            if (line.isBlank()) { open = false; continue }
+            if (!open) out += ArrayList<String>()
+            out.last() += line
+            open = true
+        }
+        return out
     }
 
     private fun decode(bytes: ByteArray): String {

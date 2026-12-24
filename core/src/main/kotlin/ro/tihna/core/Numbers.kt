@@ -3,9 +3,10 @@ package ro.tihna.core
 object Numbers {
     private val romanPattern = Regex("M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})")
 
+    private val values = mapOf('I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to 100, 'D' to 500, 'M' to 1000)
+
     fun roman(text: String): Int? {
-        if (text.isEmpty() || !romanPattern.matches(text)) return null
-        val values = mapOf('I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to 100, 'D' to 500, 'M' to 1000)
+        if (text.isEmpty() || text.any { it !in values } || !romanPattern.matches(text)) return null
         var sum = 0
         for (i in text.indices) {
             val v = values.getValue(text[i])

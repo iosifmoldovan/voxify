@@ -73,8 +73,7 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
     private fun xml(path: String): Document? = bytes(path)?.let { Jsoup.parse(it.inputStream(), null, "", Parser.xmlParser()) }
     private fun html(path: String): Document? = bytes(path)?.let {
         // HTML rules swallow everything after a self-closed <title/> or <a/>, both legal in XHTML.
-        val source = it.toString(Charsets.UTF_8).replace(Regex("<(title|a|script|style|div|p|span|i|b|em)(\\s[^<>]*)?/>"), "<$1$2></$1>")
-        Jsoup.parse(source)
+        Jsoup.parse(openSelfClosed(it.toString(Charsets.UTF_8)))
     }
 
     private fun text(opf: Document, tag: String) = opf.getElementsByTag(tag).firstOrNull()?.text()?.trim().orEmpty()
@@ -167,10 +166,10 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
         }
 
         private fun flush(kind: BlockKind) {
-            val text = Language.fixDiacritics(inline.toString()).replace(Regex("[ \\t\\r\\u00A0]+"), " ").replace(Regex(" ?\\n ?"), "\n").trim()
+            val text = squeeze(Language.fixDiacritics(inline.toString()), keepLines = true)
             inline.clear()
             if (text.isEmpty()) return
-            if (Regex("^(?:[*⁂•~·#–—-]\\s*){1,7}$").matches(text)) {
+            if (isSceneBreak(text)) {
                 blocks += Block(BlockKind.SCENE_BREAK, text)
                 return
             }
@@ -191,14 +190,15 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
             when {
                 "pagebreak" in type || el.hasClass("pagenum") || el.hasClass("pagebreak") -> return
                 "noteref" in type -> return
-                el.normalName() == "sup" && el.text().trim().matches(Regex("[\\[(]?(?:\\d{1,3}|[*†‡]+|[a-z])[\\])]?")) -> return
+                el.normalName() == "sup" && noteMark.matches(el.text().trim()) -> return
             }
             val name = el.normalName()
+            val types = type.split(' ')
             val special = when {
-                Regex("\\b(footnotes?|endnotes?|rearnotes?)\\b").containsMatchIn(type) -> SkipReason.FOOTNOTE
-                Regex("\\b(bibliography|index)\\b").containsMatchIn(type) -> SkipReason.BIBLIOGRAPHY
-                Regex("\\btoc\\b").containsMatchIn(type) -> SkipReason.TOC
-                Regex("\\bcopyright-page\\b").containsMatchIn(type) -> SkipReason.FRONT_MATTER
+                types.any { it in noteTypes } -> SkipReason.FOOTNOTE
+                "bibliography" in types || "index" in types -> SkipReason.BIBLIOGRAPHY
+                "toc" in types -> SkipReason.TOC
+                "copyright-page" in types -> SkipReason.FRONT_MATTER
                 name == "table" -> SkipReason.TABLE
                 else -> null
             }
@@ -237,6 +237,30 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
             blocks += Block(BlockKind.IMAGE, "", image = saved)
         }
 
-        private fun isBlock(el: Element) = el.isBlock || el.normalName() in setOf("section", "article", "aside", "header", "footer", "main", "figure", "figcaption", "table", "tr", "tbody", "dt", "dd", "body")
+        private fun isBlock(el: Element) = el.isBlock || el.normalName() in blockNames
+    }
+
+    private companion object {
+        val noteMark = Regex("[\\[(]?(?:\\d{1,3}|[*†‡]+|[a-z])[\\])]?")
+        val noteTypes = setOf("footnote", "footnotes", "endnote", "endnotes", "rearnote", "rearnotes")
+        val blockNames = setOf("section", "article", "aside", "header", "footer", "main", "figure", "figcaption", "table", "tr", "tbody", "dt", "dd", "body")
+        val selfClosing = setOf("title", "a", "script", "style", "div", "p", "span", "i", "b", "em")
+
+        /** One pass over the whole file: `<a id="x"/>` becomes `<a id="x"></a>`. */
+        fun openSelfClosed(html: String): String {
+            val out = StringBuilder(html.length + 64)
+            var copied = 0
+            var end = html.indexOf("/>")
+            while (end >= 0) {
+                val start = html.lastIndexOf('<', end)
+                val name = if (start < copied) "" else html.substring(start + 1, end).takeWhile { !it.isWhitespace() }
+                if (name in selfClosing && html.indexOf('>', start) == end + 1) {
+                    out.append(html, copied, end).append("></").append(name).append('>')
+                    copied = end + 2
+                }
+                end = html.indexOf("/>", end + 2)
+            }
+            return out.append(html, copied, html.length).toString()
+        }
     }
 }

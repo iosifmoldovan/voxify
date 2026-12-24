@@ -2,9 +2,18 @@ package ro.tihna.core
 
 object Sentences {
     private val abbreviations = setOf(
-        "dl", "dna", "dr", "prof", "nr", "sec", "pag", "p", "pp", "cap", "vol", "art", "alin", "fig", "ing", "sf", "str", "bd",
-        "ex", "etc", "cca", "acad", "gen", "lt", "col", "op", "cit", "ed", "trad", "coord", "cf", "hr", "cr", "î", "d", "e", "n", "ș",
-        "mr", "mrs", "ms", "st", "vs", "no", "jr", "sr", "i", "g",
+        "dl", "dna", "dra", "dr", "prof", "ing", "acad", "arh", "sf", "str", "bd", "ex", "cca", "lt", "col", "cpt", "mr", "op", "cit", "ed", "trad", "coord",
+        "cf", "hr", "cr", "î", "d", "e", "n", "ș", "gen", "tel", "mrs", "ms", "st", "vs", "jr", "sr", "capt", "sgt", "rev", "hon", "messrs", "i", "g",
+    )
+    /** Only abbreviations in front of a number: "cap. 3", but "a dat din cap. Apoi…". */
+    private val numbered = setOf(
+        "nr", "no", "sec", "pag", "p", "pp", "cap", "vol", "art", "alin", "fig", "tab", "bl", "sc", "ap", "et", "ch",
+        "ian", "feb", "febr", "mart", "apr", "iun", "iul", "aug", "sept", "oct", "nov", "dec", "jan", "mar", "sep",
+    )
+    /** Words that open a sentence far more often than they follow an initial. */
+    private val openers = setOf(
+        "a", "au", "am", "era", "erau", "este", "e", "în", "la", "pe", "cu", "din", "de", "după", "când", "nu", "dar", "și", "iar", "el", "ea", "ei", "se", "s",
+        "apoi", "atunci", "acest", "această", "un", "o", "the", "he", "she", "it", "in", "on", "at", "his", "her", "but", "and", "when", "then", "they", "this", "after",
     )
     private const val CLOSERS = "\"”’»)]"
     private const val OPENERS = "\"„“«‘([—–-"
@@ -24,7 +33,9 @@ object Sentences {
                     c == '\n' -> true
                     next >= text.length -> true
                     next == end -> false
-                    c == '.' && end == i + 1 && isAbbreviation(text, i) -> false
+                    c == '.' && end == i + 1 && isAbbreviation(text, i, next) -> false
+                    // "– Stai! – strigă el." is one sentence.
+                    text[next] in "–—-" -> text.getOrNull(skipSpace(text, next + 1))?.isLowerCase() != true
                     else -> text[next].isUpperCase() || text[next].isDigit() || text[next] in OPENERS
                 }
                 if (boundary && end > start) {
@@ -40,19 +51,32 @@ object Sentences {
         return out.filter { !it.isEmpty() }
     }
 
-    private fun isAbbreviation(text: String, dot: Int): Boolean {
+    private fun isAbbreviation(text: String, dot: Int, next: Int): Boolean {
         var s = dot
         while (s > 0 && text[s - 1].isLetter()) s--
         val word = text.substring(s, dot)
         if (word.isEmpty()) return false
         // "I. L. Caragiale", but not "Carol I."
-        if (word.length == 1 && word[0].isUpperCase()) return s == 0 || text[s - 1] != ' ' || !precededByName(text, s)
-        return word.lowercase() in abbreviations && word.lowercase() != "etc"
+        if (word.length == 1 && word[0].isUpperCase()) return !followsRuler(text, s, next)
+        val lower = word.lowercase()
+        if (lower in numbered) return text[next].isDigit() || Numbers.roman(wordAt(text, next)) != null
+        return lower in abbreviations
     }
 
-    private fun precededByName(text: String, s: Int): Boolean {
-        val before = text.substring(0, s).trimEnd().takeLastWhile { it.isLetter() }
-        return before.length > 2 && before[0].isUpperCase() && text[s] in "IVX"
+    /** "Domnea Carol I. Era pace." ends a sentence; "Alexandru I. Cuza" does not. */
+    private fun followsRuler(text: String, s: Int, next: Int): Boolean {
+        if (s == 0 || text[s - 1] != ' ' || text[s] !in "IVX") return false
+        var from = s - 1
+        while (from > 0 && text[from - 1].isLetter()) from--
+        val name = text.substring(from, s - 1)
+        if (name !in Names.regnal) return false
+        return name !in Names.given || wordAt(text, next).lowercase() in openers
+    }
+
+    private fun wordAt(text: String, from: Int): String {
+        var to = from
+        while (to < text.length && text[to].isLetter()) to++
+        return text.substring(from, to)
     }
 
     private fun skipSpace(text: String, from: Int): Int {
@@ -97,6 +121,7 @@ data class Chunk(val chapter: Int, val segments: List<Segment>, val spoken: Stri
 }
 
 object Narration {
+    /** No chunk says more than [maxChars] characters, because voices refuse longer requests. */
     fun chunks(content: BookContent, chapter: Int, maxChars: Int): List<Chunk> {
         val blocks = content.chapters[chapter].blocks
         val speech = SpeechText(content.lang)
@@ -119,20 +144,22 @@ object Narration {
                 }
                 BlockKind.HEADING -> {
                     flush(PAUSE_BEFORE_HEADING)
-                    val text = speech.spoken(block.text, heading = true)
-                    if (text.isNotEmpty()) {
-                        segments += Segment(b, 0, block.text.length, text.length)
+                    val whole = listOf(block.text.indices)
+                    // Badly made books put whole paragraphs inside heading tags.
+                    val parts = if (block.text.length <= maxChars) whole else Sentences.split(block.text)
+                    for ((range, text) in parts.flatMap { speakable(speech, block.text, it, maxChars, heading = true) }) {
+                        if (spoken.isNotEmpty() && spoken.length + text.length + 1 > maxChars) flush(PAUSE_SENTENCE)
+                        if (spoken.isNotEmpty()) spoken.append(' ')
                         spoken.append(text)
-                        flush(PAUSE_AFTER_HEADING)
+                        segments += Segment(b, range.first, range.last + 1, text.length)
                     }
+                    flush(PAUSE_AFTER_HEADING)
                     return@forEachIndexed
                 }
                 else -> Unit
             }
             var firstInBlock = true
-            for (range in Sentences.split(block.text).flatMap { breakLong(block.text, it, maxChars) }) {
-                val text = speech.spoken(block.text.substring(range.first, range.last + 1))
-                if (text.isEmpty()) continue
+            for ((range, text) in Sentences.split(block.text).flatMap { speakable(speech, block.text, it, maxChars) }) {
                 if (spoken.isNotEmpty() && spoken.length + text.length + 1 > maxChars) flush(if (firstInBlock) PAUSE_PARAGRAPH else PAUSE_SENTENCE)
                 if (spoken.isNotEmpty()) spoken.append(if (firstInBlock) '\n' else ' ')
                 spoken.append(text)
@@ -146,6 +173,20 @@ object Narration {
         if (out.isNotEmpty()) out[out.lastIndex] = out.last().copy(pauseMs = PAUSE_CHAPTER)
         return out
     }
+
+    /** Cuts [range] until every piece fits, also after "12 km" has grown into "doisprezece kilometri". */
+    private fun speakable(speech: SpeechText, text: String, range: IntRange, max: Int, heading: Boolean = false, limit: Int = max): List<Pair<IntRange, String>> =
+        breakLong(text, range, limit).flatMap { piece ->
+            // Only the end of a heading gets a full stop of its own.
+            val closes = piece.last == range.last || text[piece.last] in ".!?…"
+            val spoken = speech.spoken(text.substring(piece.first, piece.last + 1), heading && closes)
+            val length = piece.last - piece.first + 1
+            when {
+                spoken.isEmpty() -> emptyList()
+                spoken.length <= max || length == 1 -> listOf(piece to spoken.take(max))
+                else -> speakable(speech, text, piece, max, heading && closes, (minOf(limit, length) / 2).coerceAtLeast(1))
+            }
+        }
 
     private fun breakLong(text: String, range: IntRange, max: Int): List<IntRange> {
         if (range.last - range.first + 1 <= max) return listOf(range)

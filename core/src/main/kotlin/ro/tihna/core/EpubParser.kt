@@ -2,6 +2,7 @@ package ro.tihna.core
 
 import java.io.File
 import java.net.URLDecoder
+import java.nio.charset.Charset
 import java.util.zip.ZipFile
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -38,7 +39,9 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
         val navItem = manifest.values.firstOrNull { "nav" in it.attr("properties").split(' ') }
         val ncxItem = manifest[opf.selectFirst("spine")?.attr("toc")]
             ?: manifest.values.firstOrNull { it.attr("media-type") == "application/x-dtbncx+xml" }
-        val toc = navItem?.let { readNav(path(it)) }.orEmpty().ifEmpty { ncxItem?.let { readNcx(path(it)) }.orEmpty() }
+        val listed = navItem?.let { readNav(path(it)) }.orEmpty().ifEmpty { ncxItem?.let { readNcx(path(it)) }.orEmpty() }
+        // A navigation list with a single "Start" is as good as none.
+        val toc = listed.takeIf { it.size >= 2 }.orEmpty()
 
         val spine = opf.select("spine > itemref").filter { it.attr("linear") != "no" }.mapNotNull { manifest[it.attr("idref")] }
             .filter { it !== navItem }.map(::path)
@@ -70,11 +73,10 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
         return zip.getInputStream(zip.getEntry(name)).use { it.readBytes() }
     }
 
-    private fun xml(path: String): Document? = bytes(path)?.let { Jsoup.parse(it.inputStream(), null, "", Parser.xmlParser()) }
+    private fun xml(path: String): Document? = bytes(path)?.let { Jsoup.parse(it.inputStream(), charsetOf(it), "", Parser.xmlParser()) }
     private fun html(path: String): Document? = bytes(path)?.let {
         // HTML rules swallow everything after a self-closed <title/> or <a/>, both legal in XHTML.
-        val source = it.toString(Charsets.UTF_8).replace(Regex("<(title|a|script|style|div|p|span|i|b|em)(\\s[^<>]*)?/>"), "<$1$2></$1>")
-        Jsoup.parse(source)
+        Jsoup.parse(openSelfClosed(String(it, charset(charsetOf(it)))))
     }
 
     private fun text(opf: Document, tag: String) = opf.getElementsByTag(tag).firstOrNull()?.text()?.trim().orEmpty()
@@ -97,19 +99,26 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
         return TocEntry(resolve(source.substringBeforeLast('/', ""), href), href.substringAfter('#', "").ifEmpty { null }, title.trim())
     }
 
+    private fun usable(title: String, depth: Int) =
+        depth <= 1 || Headings.isChapter(title) || Headings.number(title) != null || Headings.isReferences(title) || Headings.isContents(title)
+
     private fun readNav(path: String): List<TocEntry> {
         val doc = html(path) ?: return emptyList()
         val nav = doc.select("nav").firstOrNull { it.attr("epub:type") == "toc" } ?: doc.selectFirst("nav") ?: return emptyList()
-        return nav.select("a[href]").filter { a -> a.parents().count { it.normalName() == "ol" } <= 2 }
-            .mapNotNull { entry(path, it.attr("href"), it.text()) }
+        return nav.select("a[href]").mapNotNull { a ->
+            val depth = a.parents().count { it.normalName() == "ol" } - 1
+            val title = a.text()
+            if (!usable(title, depth.coerceAtLeast(0))) null else entry(path, a.attr("href"), title)
+        }
     }
 
     private fun readNcx(path: String): List<TocEntry> {
         val doc = xml(path) ?: return emptyList()
-        return doc.getElementsByTag("navPoint").filter { p -> p.parents().count { it.tagName() == "navPoint" } < 2 }.mapNotNull { p ->
+        return doc.getElementsByTag("navPoint").mapNotNull { p ->
+            val depth = p.parents().count { it.tagName() == "navPoint" }
             val label = p.children().firstOrNull { it.tagName() == "navLabel" }?.text().orEmpty()
             val src = p.children().firstOrNull { it.tagName() == "content" }?.attr("src").orEmpty()
-            entry(path, src, label)
+            if (!usable(label, depth)) null else entry(path, src, label)
         }
     }
 
@@ -123,22 +132,41 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
         private var path = ""
         private var skip: SkipReason? = null
         private var sectionSkip: SkipReason? = null
+        private var sectionLevel = 6
         private var fragments = emptyMap<String, String>()
+        private var headingSplit = 2
 
         fun build(documents: List<Pair<String, Document>>): List<Chapter> {
+            val levels = documents.flatMap { (_, doc) ->
+                (1..6).filter { level -> doc.body().select("h$level").isNotEmpty() }
+            }
+            headingSplit = if (levels.any { it <= 2 }) 2 else levels.minOrNull() ?: 2
             for ((file, doc) in documents) {
                 path = file
                 val entries = byFile[file].orEmpty()
                 fragments = entries.filter { it.fragment != null }.associate { it.fragment!! to it.title }
-                val whole = entries.firstOrNull { it.fragment == null }
+                val present = ids(doc)
+                val missing = entries.filter { it.fragment != null && it.fragment !in present }
+                val whole = entries.firstOrNull { it.fragment == null } ?: missing.firstOrNull()
                 if (whole != null) open(whole.title) else if (!hasToc) open(null)
                 skip = documentSkip(doc)
+                fragments[anchor(doc.body())]?.let { open(it) }
                 walk(doc.body(), BlockKind.PARAGRAPH)
                 flush(BlockKind.PARAGRAPH)
                 skip = null
+                sectionSkip = null
             }
             close()
-            return chapters
+            return mergeThin(chapters)
+        }
+
+        private fun ids(doc: Document): Set<String> {
+            val found = HashSet<String>()
+            for (el in doc.getAllElements()) {
+                val id = anchor(el)
+                if (id.isNotEmpty()) found += id
+            }
+            return found
         }
 
         private fun documentSkip(doc: Document): SkipReason? {
@@ -156,6 +184,7 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
             close()
             title = name
             sectionSkip = if (name != null && Headings.isReferences(name)) SkipReason.BIBLIOGRAPHY else null
+            sectionLevel = 6
         }
 
         private fun close() {
@@ -167,15 +196,24 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
         }
 
         private fun flush(kind: BlockKind) {
-            val text = Language.fixDiacritics(inline.toString()).replace(Regex("[ \\t\\r\\u00A0]+"), " ").replace(Regex(" ?\\n ?"), "\n").trim()
+            val text = squeeze(Language.fixDiacritics(inline.toString()), keepLines = true)
             inline.clear()
             if (text.isEmpty()) return
-            if (Regex("^(?:[*⁂•~·#–—-]\\s*){1,7}$").matches(text)) {
+            if (isSceneBreak(text)) {
                 blocks += Block(BlockKind.SCENE_BREAK, text)
                 return
             }
-            if (kind == BlockKind.HEADING && Headings.isReferences(text)) sectionSkip = SkipReason.BIBLIOGRAPHY
-            blocks += Block(kind, if (kind == BlockKind.HEADING) text.replace('\n', ' ') else text, skip = skip ?: sectionSkip)
+            val heading = if (kind == BlockKind.HEADING) text.replace('\n', ' ') else text
+            if (kind == BlockKind.HEADING && Headings.isReferences(heading)) {
+                sectionSkip = SkipReason.BIBLIOGRAPHY
+            }
+            val reason = when {
+                skip != null -> skip
+                sectionSkip != null -> sectionSkip
+                kind == BlockKind.HEADING && Headings.isContents(heading) -> SkipReason.TOC
+                else -> null
+            }
+            blocks += Block(kind, heading, skip = reason)
         }
 
         private fun walk(node: Node, kind: BlockKind) {
@@ -187,19 +225,32 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
 
         private fun element(el: Element, kind: BlockKind) {
             val type = el.attr("epub:type") + " " + el.attr("role").removePrefix("doc-")
-            fragments[el.id()]?.let { if (blocks.any { b -> b.text.isNotEmpty() } || title != it) open(it) }
+            val name = el.normalName()
+            if (isBlock(el) || name in headingNames) fragments[anchor(el)]?.let { openIfNew(it) }
+            else fragments[anchor(el)]?.let { title ->
+                // An anchor after the heading text still belongs to that heading.
+                if (inline.isNotEmpty() && kind == BlockKind.HEADING) {
+                    val held = inline.toString()
+                    inline.clear()
+                    open(title)
+                    inline.append(held)
+                } else openIfNew(title)
+            }
             when {
                 "pagebreak" in type || el.hasClass("pagenum") || el.hasClass("pagebreak") -> return
                 "noteref" in type -> return
-                el.normalName() == "sup" && el.text().trim().matches(Regex("[\\[(]?(?:\\d{1,3}|[*†‡]+|[a-z])[\\])]?")) -> return
+                el.hasClass("pg-boilerplate") || el.id() in gutenbergIds -> return
+                name == "sup" && isNoteSup(el) -> return
+                name == "a" && isNoteLink(el) -> return
             }
-            val name = el.normalName()
+            val types = type.split(' ')
+            val cells = if (name == "table") el.select("td, th").size else 0
             val special = when {
-                Regex("\\b(footnotes?|endnotes?|rearnotes?)\\b").containsMatchIn(type) -> SkipReason.FOOTNOTE
-                Regex("\\b(bibliography|index)\\b").containsMatchIn(type) -> SkipReason.BIBLIOGRAPHY
-                Regex("\\btoc\\b").containsMatchIn(type) -> SkipReason.TOC
-                Regex("\\bcopyright-page\\b").containsMatchIn(type) -> SkipReason.FRONT_MATTER
-                name == "table" -> SkipReason.TABLE
+                types.any { it in noteTypes } -> SkipReason.FOOTNOTE
+                "bibliography" in types || "index" in types -> SkipReason.BIBLIOGRAPHY
+                "toc" in types -> SkipReason.TOC
+                "copyright-page" in types -> SkipReason.FRONT_MATTER
+                name == "table" && cells > 1 -> SkipReason.TABLE
                 else -> null
             }
             when (name) {
@@ -207,6 +258,7 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
                 "br" -> { inline.append('\n'); return }
                 "hr" -> { flush(kind); blocks += Block(BlockKind.SCENE_BREAK, "* * *"); return }
                 "img", "image" -> { image(el, kind); return }
+                "sup" -> { inline.append(raised(el.text())); return }
             }
             if (!isBlock(el)) {
                 walk(el, kind)
@@ -216,14 +268,51 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
             val outer = skip
             if (special != null) skip = skip ?: special
             val inner = when (name) {
-                "h1", "h2", "h3", "h4", "h5", "h6" -> BlockKind.HEADING
+                in headingNames -> BlockKind.HEADING
                 "blockquote" -> BlockKind.QUOTE
                 "li" -> BlockKind.LIST_ITEM
                 else -> kind
             }
-            if (name == "tr") inline.append(el.children().joinToString(" · ") { it.text() }) else walk(el, inner)
+            if (name in headingNames) {
+                val level = name[1] - '0'
+                if (sectionSkip == SkipReason.BIBLIOGRAPHY && level <= sectionLevel && !Headings.isReferences(el.text())) {
+                    sectionSkip = null
+                }
+                if (Headings.isReferences(el.text())) sectionLevel = level
+            }
+            if (name == "table" && cells <= 1) walk(el, inner)
+            else if (name == "tr") inline.append(el.children().joinToString(" · ") { it.text() })
+            else walk(el, inner)
             flush(inner)
             skip = outer
+            if (!hasToc && name in headingNames && (name[1] - '0') <= headingSplit) {
+                val heading = blocks.lastOrNull()?.takeIf { it.kind == BlockKind.HEADING } ?: return
+                blocks.removeAt(blocks.lastIndex)
+                open(heading.text)
+                blocks += heading
+            }
+        }
+
+        private fun openIfNew(name: String) {
+            if (blocks.any { it.text.isNotEmpty() } || title != name) open(name)
+        }
+
+        private fun isNoteSup(el: Element): Boolean {
+            val mark = el.text().trim()
+            if (el.select("a[href]").isNotEmpty() && noteMark.matches(mark)) return true
+            if (noteSymbol.matches(mark)) return true
+            if (!noteDigits.matches(mark)) return false
+            val prev = inline.trimEnd()
+            val word = prev.takeLastWhile { it.isLetter() }
+            return word.length > 1
+        }
+
+        private fun isNoteLink(el: Element): Boolean {
+            val mark = el.text().trim()
+            if (!noteDigits.matches(mark) && !noteSymbol.matches(mark)) return false
+            if ('#' !in el.attr("href") && "noteref" !in el.attr("epub:type")) return false
+            val prev = inline.lastOrNull() ?: return false
+            return !prev.isWhitespace()
         }
 
         private fun image(el: Element, kind: BlockKind) {
@@ -237,6 +326,104 @@ class EpubParser(file: File, private val saveImage: (String, ByteArray) -> Strin
             blocks += Block(BlockKind.IMAGE, "", image = saved)
         }
 
-        private fun isBlock(el: Element) = el.isBlock || el.normalName() in setOf("section", "article", "aside", "header", "footer", "main", "figure", "figcaption", "table", "tr", "tbody", "dt", "dd", "body")
+        private fun isBlock(el: Element) = el.isBlock || el.normalName() in blockNames
+    }
+
+    private companion object {
+        val noteMark = Regex("[\\[(]?(?:\\d{1,3}|[*†‡]+|[a-z])[\\])]?")
+        val noteDigits = Regex("[\\[(]?\\d{1,3}[\\])]?")
+        val noteSymbol = Regex("[\\[(]?[*†‡]+[\\])]?")
+        val noteTypes = setOf("footnote", "footnotes", "endnote", "endnotes", "rearnote", "rearnotes")
+        val headingNames = setOf("h1", "h2", "h3", "h4", "h5", "h6")
+        val blockNames = setOf("section", "article", "aside", "header", "footer", "main", "figure", "figcaption", "table", "tr", "tbody", "dt", "dd", "body")
+        val gutenbergIds = setOf("pg-header", "pg-footer", "pg-start-separator", "pg-end-separator")
+        val voidTags = setOf(
+            "area", "base", "br", "col", "embed", "hr", "img", "image", "input", "link", "meta", "param", "source", "track", "wbr",
+        )
+        val raisedDigits = charArrayOf('⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹')
+
+        fun raised(text: String) = buildString(text.length) {
+            for (c in text) append(if (c in '0'..'9') raisedDigits[c - '0'] else c)
+        }
+
+        fun anchor(el: Element): String {
+            val id = el.id()
+            if (id.isNotEmpty()) return id
+            return if (el.normalName() == "a") el.attr("name") else ""
+        }
+
+        fun charsetOf(data: ByteArray): String {
+            val n = minOf(data.size, 400)
+            val head = String(data, 0, n, Charsets.ISO_8859_1)
+            declared(head, "encoding")?.let { return it }
+            declared(head, "charset")?.let { return it }
+            return "UTF-8"
+        }
+
+        fun declared(head: String, key: String): String? {
+            val at = head.indexOf(key, ignoreCase = true)
+            if (at < 0) return null
+            var i = at + key.length
+            while (i < head.length && (head[i] == ' ' || head[i] == '=' || head[i] == '"' || head[i] == '\'')) i++
+            val start = i
+            while (i < head.length && (head[i].isLetterOrDigit() || head[i] == '-' || head[i] == '_')) i++
+            val name = head.substring(start, i)
+            return name.takeIf { it.isNotEmpty() && runCatching { Charset.forName(it) }.isSuccess }
+        }
+
+        /** One pass over the whole file: `<a id="x"/>` becomes `<a id="x"></a>`. */
+        fun openSelfClosed(html: String): String {
+            val out = StringBuilder(html.length + 64)
+            var copied = 0
+            var end = html.indexOf("/>")
+            while (end >= 0) {
+                val start = html.lastIndexOf('<', end)
+                val raw = if (start < copied) "" else html.substring(start + 1, end).takeWhile { !it.isWhitespace() && it != '/' }
+                val name = raw.lowercase()
+                if (name.isNotEmpty() && name[0].isLetter() && name !in voidTags && html.indexOf('>', start) == end + 1) {
+                    out.append(html, copied, end).append("></").append(raw).append('>')
+                    copied = end + 2
+                }
+                end = html.indexOf("/>", end + 2)
+            }
+            return out.append(html, copied, html.length).toString()
+        }
+
+        fun thin(chapter: Chapter): Boolean {
+            val spoken = chapter.blocks.filter { it.isSpoken && it.kind != BlockKind.IMAGE && it.kind != BlockKind.SCENE_BREAK }
+            return spoken.none { it.kind != BlockKind.HEADING } && spoken.size <= 1
+        }
+
+        fun labelOnly(title: String): Boolean {
+            val bare = title.trim().trim('.', ':', ' ')
+            return bare.length <= 4 && Headings.number(title) != null
+        }
+
+        fun mergeThin(chapters: List<Chapter>): List<Chapter> {
+            if (chapters.size < 2) return chapters
+            val out = ArrayList<Chapter>()
+            var pending: Chapter? = null
+            fun pick(a: String, b: String) = if (labelOnly(b) && !labelOnly(a)) a else b
+            for (chapter in chapters) {
+                val held = pending
+                if (held != null) {
+                    pending = Chapter(pick(held.title, chapter.title), held.blocks + chapter.blocks)
+                    if (!thin(pending!!)) {
+                        out += pending!!
+                        pending = null
+                    }
+                } else if (thin(chapter) && chapter.blocks.any { it.text.isNotEmpty() || it.image != null }) {
+                    pending = chapter
+                } else out += chapter
+            }
+            pending?.let { leftover ->
+                if (out.isEmpty()) out += leftover
+                else {
+                    val last = out.removeAt(out.lastIndex)
+                    out += Chapter(pick(last.title, leftover.title), last.blocks + leftover.blocks)
+                }
+            }
+            return out
+        }
     }
 }

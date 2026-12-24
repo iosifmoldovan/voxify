@@ -1,2 +1,83 @@
-plugins { alias(libs.plugins.android.application) }
-android { namespace = "ro.tihna.app"; compileSdk { version = release(37) { minorApiLevel = 2 } } }
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+}
+
+// Kept outside the repository. Updates install over the old app only when signed with the same key.
+val signing = Properties().apply {
+    val file = rootProject.file(System.getenv("TIHNA_SIGNING") ?: "signing.properties")
+    if (file.exists()) file.inputStream().use(::load)
+}
+
+android {
+    namespace = "ro.tihna.app"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+
+    defaultConfig {
+        applicationId = "ro.tihna.app"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1.0"
+    }
+    signingConfigs {
+        if (signing.containsKey("storeFile")) create("release") {
+            storeFile = file(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { compose = true }
+    testOptions.unitTests.isIncludeAndroidResources = true
+    packaging.resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+}
+
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
+dependencies {
+    implementation(project(":core"))
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.icons)
+    implementation(libs.activity.compose)
+    implementation(libs.core.ktx)
+    implementation(libs.lifecycle.compose)
+    implementation(libs.navigation.compose)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
+    implementation(libs.work.runtime)
+    implementation(libs.datastore)
+    implementation(libs.serialization.json)
+    implementation(libs.coroutines.android)
+    implementation(libs.coroutines.guava)
+    implementation(libs.pdfbox.android)
+    implementation(libs.okhttp)
+    implementation(libs.coil.compose)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.media3.test.utils.robolectric)
+}

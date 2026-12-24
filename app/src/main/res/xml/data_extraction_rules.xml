@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- Books are far larger than the cloud quota, and a library without its files would be broken. -->
+    <cloud-backup>
+        <exclude domain="file" path="datastore/" />
+        <exclude domain="file" path="books/" />
+        <exclude domain="database" path="." />
+    </cloud-backup>
+    <!-- Moving to a new phone copies everything except the key, which is sealed to the old phone. -->
+    <device-transfer>
+        <exclude domain="file" path="datastore/" />
+    </device-transfer>
+</data-extraction-rules>

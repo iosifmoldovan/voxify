@@ -1,0 +1,5 @@
+-keep class com.tom_roush.** { *; }
+-dontwarn com.gemalto.jp2.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.jspecify.**
+-dontwarn com.google.re2j.**

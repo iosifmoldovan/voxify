@@ -30,7 +30,7 @@ class LibraryTest {
         val heard = open.content.chapters.indices.flatMap { open.chunks(it) }.joinToString(" ") { it.spoken }
         assertEquals("Amintiri din copilărie", book.title)
         assertEquals("Radu Rosetti", book.author)
-        assertEquals(listOf("Început", "Capitolul II. Mama"), open.content.chapters.take(2).map { it.title })
+        assertEquals(listOf("Capitolul II. Mama", "Capitolul III. Ce știu despre unire"), open.content.chapters.take(2).map { it.title })
         assertTrue("Mama era fiica lui Grigore Ghica" in heard)
         listOf("RADU ROSETTI", "ISBN", "Cuprins", "Vezi documentele familiei", ". . .").forEach { assertFalse(it, it in heard) }
         val skipped = open.content.chapters.flatMap { it.blocks }.mapNotNull { it.skip }.toSet()

@@ -95,7 +95,7 @@ class PhoneVoice(private val context: Context) : OfflineVoice {
     }
 
     private companion object {
-        const val START_TIMEOUT_MS = 20_000L
+        const val START_TIMEOUT_MS = 60_000L
         const val SPEAK_TIMEOUT_MS = 60_000L
     }
 }

@@ -39,7 +39,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -121,7 +120,7 @@ fun LibraryScreen(nav: NavHostController, padding: PaddingValues) {
                 items(Shelf.entries) { s -> FilterChip(shelf == s, { shelf = s }, { Text("${s.label} · ${all.count { it.on(s) }}") }) }
             }
         }
-        if (shown.isEmpty()) full { Text("Nicio carte aici deocamdată.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (shown.isEmpty()) full { Text(if (query.isNotBlank()) "Nicio carte nu se potrivește căutării." else "Nicio carte aici deocamdată.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(shown, key = { it.id }) { book ->
             Column(Modifier.clip(MaterialTheme.shapes.small).clickable { nav.navigate("book/${book.id}") }) {
                 Cover(book, 104.dp)
@@ -149,18 +148,19 @@ private fun ImportCard(state: ImportProgress) = Surface(shape = MaterialTheme.sh
 @Composable
 private fun ContinueCard(book: Book, onOpen: () -> Unit, onRead: () -> Unit, onListen: () -> Unit) =
     Surface(onOpen, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Row(Modifier.fillMaxWidth().padding(16.dp)) {
-            Cover(book, 92.dp)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(book.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(10.dp))
-                ProgressLine(book.progress)
-                Text("${percent(book.progress)} · încă ${duration(minutesOf(book.totalChars - book.doneChars))}", Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
-                ReadListenButtons(book, onRead, onListen)
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row {
+                Cover(book, 92.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(book.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (book.author.isNotBlank()) Text(book.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(10.dp))
+                    ProgressLine(book.progress)
+                    Text("${percent(book.progress)} · încă ${duration(minutesOf(book.totalChars - book.doneChars))}", Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
+            ReadListenButtons(book, onRead, onListen, Modifier.fillMaxWidth().padding(top = 12.dp))
         }
     }
 

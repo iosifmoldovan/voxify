@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlinx.coroutines.launch
@@ -47,8 +48,6 @@ import ro.tihna.app.voice.CloudException
 import ro.tihna.app.voice.naturalVoices
 import ro.tihna.core.Lang
 
-private fun thousands(n: Long) = "%,d".format(java.util.Locale.US, n).replace(',', '.')
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(settings: Settings, padding: PaddingValues) {
@@ -58,7 +57,7 @@ fun SettingsScreen(settings: Settings, padding: PaddingValues) {
     val scope = rememberCoroutineScope()
     val links = LocalUriHandler.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    var key by remember { mutableStateOf("") }
+    val key = rememberTextFieldState()
     var guide by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     val sound = remember { MediaPlayer() }
@@ -97,8 +96,11 @@ fun SettingsScreen(settings: Settings, padding: PaddingValues) {
                         Step(5, "Copiază cheia și lipește-o mai jos.")
                         OutlinedButton({ links.openUri("https://console.cloud.google.com/apis/library/texttospeech.googleapis.com") }) { Text("Deschide Google Cloud") }
                     }
-                    OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Cheia API") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                    Button({ scope.launch { app.settings.setGoogleKey(key); key = ""; app.narrator.retryNow(); test(Lang.RO, true) } }, enabled = key.isNotBlank()) { Text("Salvează și testează") }
+                    OutlinedSecureTextField(key, Modifier.fillMaxWidth(), label = { Text("Cheia API") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    Button({
+                        val typed = key.text.toString()
+                        scope.launch { app.settings.setGoogleKey(typed); key.clearText(); app.narrator.retryNow(); test(Lang.RO, true) }
+                    }, enabled = key.text.isNotBlank()) { Text("Salvează și testează") }
                     Text("Cheia rămâne criptată pe telefonul tău. Textul cărților pe care le asculți cu această voce este trimis la Google.", style = MaterialTheme.typography.bodySmall, color = muted)
                 }
                 if (settings.naturalVoice && settings.hasGoogleKey) {
@@ -110,7 +112,7 @@ fun SettingsScreen(settings: Settings, padding: PaddingValues) {
                     TestRow(testing) { test(it, true) }
                     Text("Folosit luna aceasta", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
                     ProgressLine(settings.usedThisMonth.toFloat() / settings.monthlyLimit, color = MaterialTheme.colorScheme.tertiary, height = 8.dp)
-                    Text("${thousands(settings.usedThisMonth)} din ${thousands(settings.monthlyLimit)} de caractere", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text("${thousands(settings.usedThisMonth)} din ${characters(settings.monthlyLimit)}", style = MaterialTheme.typography.bodySmall, color = muted)
                     Text("Limita lunară", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(950_000L to "Doar gratuit", 2_000_000L to "2 milioane", 4_000_000L to "4 milioane").forEach { (n, label) -> FilterChip(settings.monthlyLimit == n, { set { it.copy(monthlyLimit = n) }; app.narrator.retryNow() }, { Text(label) }) }
@@ -134,13 +136,13 @@ fun SettingsScreen(settings: Settings, padding: PaddingValues) {
 
         SectionTitle("Căști și mașină")
         Text("Ce fac butoanele înainte și înapoi", color = muted)
-        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!settings.headsetSkipsChapter, { set { it.copy(headsetSkipsChapter = false) } }, { Text("Sar 15 secunde") })
             FilterChip(settings.headsetSkipsChapter, { set { it.copy(headsetSkipsChapter = true) } }, { Text("Schimbă capitolul") })
         }
 
         SectionTitle("Aspect")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Appearance.SYSTEM to "Ca telefonul", Appearance.LIGHT to "Luminos", Appearance.DARK to "Întunecat").forEach { (a, label) -> FilterChip(settings.appearance == a, { set { it.copy(appearance = a) } }, { Text(label) }) }
         }
     }
@@ -156,7 +158,7 @@ private fun Choice(title: String, text: String, selected: Boolean, onClick: () -
 private fun Step(n: Int, text: String) = Row { Text("$n.", Modifier.padding(end = 10.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall); Text(text, style = MaterialTheme.typography.bodyMedium) }
 
 @Composable
-private fun TestRow(testing: Boolean, onTest: (Lang) -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun TestRow(testing: Boolean, onTest: (Lang) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     OutlinedButton({ onTest(Lang.RO) }, enabled = !testing) { Text("Ascultă în română") }
     OutlinedButton({ onTest(Lang.EN) }, enabled = !testing) { Text("În engleză") }
 }

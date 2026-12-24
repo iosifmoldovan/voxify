@@ -2,17 +2,23 @@ package ro.tihna.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
@@ -58,7 +64,7 @@ private class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
     Tab("library", "Cărți", Icons.AutoMirrored.Rounded.LibraryBooks),
-    Tab("plan", "Plan", Icons.Rounded.EventNote),
+    Tab("plan", "Plan", Icons.AutoMirrored.Rounded.EventNote),
     Tab("notes", "Notițe", Icons.Rounded.EditNote),
     Tab("settings", "Setări", Icons.Rounded.Tune),
 )
@@ -67,69 +73,81 @@ fun NavHostController.reader(id: String, at: Position? = null) =
     navigate("read/$id" + (at?.let { "?at=${it.chapter}.${it.block}.${it.offset}" } ?: "")) { launchSingleTop = true }
 
 @Composable
-fun TihnaRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotifications: () -> Unit) = TihnaTheme(isDark(settings.appearance)) {
-    val nav = rememberNavController()
-    val app = LocalContext.current.app
-    val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
-    val now by app.player.now.collectAsStateWithLifecycle()
-    val route = nav.currentBackStackEntryAsState().value?.destination?.route
-    val message: (String) -> Unit = remember { { text -> scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } } }
+fun TihnaRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotifications: () -> Unit) {
+    val dark = isDark(settings.appearance)
+    TihnaTheme(dark) {
+        val nav = rememberNavController()
+        val app = LocalContext.current.app
+        val scope = rememberCoroutineScope()
+        val snackbar = remember { SnackbarHostState() }
+        val now by app.player.now.collectAsStateWithLifecycle()
+        val route = nav.currentBackStackEntryAsState().value?.destination?.route
+        val message: (String) -> Unit = remember { { text -> scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } } }
+        SystemBars(!dark)
 
-    LaunchedEffect(openPlayer.value, now?.bookId) {
-        if (openPlayer.value && now != null) {
-            openPlayer.value = false
-            nav.navigate("player") { launchSingleTop = true }
-        }
-    }
-    LaunchedEffect(now?.playing) { if (now?.playing == true) askNotifications() }
-
-    LaunchedEffect(Unit) {
-        app.library.importResults.collect { result ->
-            when (result) {
-                is ImportResult.Done -> result.note?.let(message)
-                is ImportResult.Failed -> message(result.message)
+        LaunchedEffect(openPlayer.value, now?.bookId) {
+            if (openPlayer.value && now != null) {
+                openPlayer.value = false
+                nav.navigate("player") { launchSingleTop = true }
             }
         }
-    }
+        LaunchedEffect(now?.playing) { if (now?.playing == true) askNotifications() }
 
-    CompositionLocalProvider(LocalMessage provides message) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                val onTab = tabs.any { it.route == route }
-                Column {
-                    AnimatedVisibility(now != null && (onTab || route?.startsWith("book/") == true)) {
-                        now?.let { MiniPlayer(it, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = !onTab) }
-                    }
-                    if (onTab) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                        tabs.forEach { tab ->
-                            NavigationBarItem(
-                                selected = route == tab.route,
-                                onClick = { nav.navigate(tab.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(tab.icon, null) }, label = { Text(tab.label) },
-                            )
+        LaunchedEffect(Unit) {
+            app.library.importResults.collect { result ->
+                when (result) {
+                    is ImportResult.Done -> result.note?.let { snackbar.showSnackbar(it) }
+                    is ImportResult.Failed -> snackbar.showSnackbar(result.message)
+                }
+            }
+        }
+
+        CompositionLocalProvider(LocalMessage provides message) {
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = {
+                    val onTab = tabs.any { it.route == route }
+                    Column {
+                        AnimatedVisibility(now != null && (onTab || route?.startsWith("book/") == true)) {
+                            now?.let { MiniPlayer(it, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = !onTab) }
+                        }
+                        if (onTab) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                            tabs.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = route == tab.route,
+                                    onClick = { nav.navigate(tab.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
+                                    icon = { Icon(tab.icon, null) }, label = { Text(tab.label) },
+                                )
+                            }
                         }
                     }
+                },
+            ) { padding ->
+                NavHost(nav, "library", Modifier.fillMaxSize()) {
+                    composable("library") { ScreenPad(padding) { LibraryScreen(nav, padding) } }
+                    composable("plan") { ScreenPad(padding) { PlanScreen(nav, settings, padding, askNotifications) } }
+                    composable("notes") { ScreenPad(padding) { NotesScreen(nav, padding) } }
+                    composable("settings") { ScreenPad(padding) { SettingsScreen(settings, padding) } }
+                    composable("book/{id}") { ScreenPad(padding) { BookScreen(it.arguments!!.getString("id")!!, nav, settings, padding) } }
+                    composable("skipped/{id}") {
+                        Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {
+                            SkippedScreen(it.arguments!!.getString("id")!!, nav)
+                        }
+                    }
+                    composable("read/{id}?at={at}") { entry ->
+                        val at = entry.arguments?.getString("at")?.split('.')?.map { it.toInt() }?.let { (c, b, o) -> Position(c, b, o) }
+                        ReaderScreen(entry.arguments!!.getString("id")!!, at, nav, settings)
+                    }
+                    composable("player") { PlayerScreen(nav, settings) }
                 }
-            },
-        ) { padding ->
-            NavHost(nav, "library", Modifier.fillMaxSize()) {
-                composable("library") { LibraryScreen(nav, padding) }
-                composable("plan") { PlanScreen(nav, settings, padding, askNotifications) }
-                composable("notes") { NotesScreen(nav, padding) }
-                composable("settings") { SettingsScreen(settings, padding) }
-                composable("book/{id}") { BookScreen(it.arguments!!.getString("id")!!, nav, settings, padding) }
-                composable("skipped/{id}") { SkippedScreen(it.arguments!!.getString("id")!!, nav) }
-                composable("read/{id}?at={at}") { entry ->
-                    val at = entry.arguments?.getString("at")?.split('.')?.map { it.toInt() }?.let { (c, b, o) -> Position(c, b, o) }
-                    ReaderScreen(entry.arguments!!.getString("id")!!, at, nav, settings)
-                }
-                composable("player") { PlayerScreen(nav, settings) }
             }
         }
     }
 }
+
+@Composable
+private fun ScreenPad(padding: PaddingValues, content: @Composable () -> Unit) =
+    Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal)).consumeWindowInsets(padding).imePadding()) { content() }
 
 @Composable
 fun MiniPlayer(now: NowPlaying, onOpen: () -> Unit, onToggle: () -> Unit, bottomInset: Boolean) {

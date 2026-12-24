@@ -5,6 +5,7 @@ package ro.tihna.app.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,16 +13,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
@@ -36,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,35 +66,54 @@ import ro.tihna.app.data.Book
 import ro.tihna.app.data.OpenBook
 import ro.tihna.app.data.Settings
 import ro.tihna.core.BlockKind
-import ro.tihna.core.Goal
 import ro.tihna.core.Lang
 import ro.tihna.core.Position
 import ro.tihna.core.SkipReason
 
+/** Null while the book is opening; a failure when it is missing or unreadable. */
 @Composable
-fun openBook(id: String): OpenBook? {
+fun openedBook(id: String): Result<OpenBook>? {
     val app = LocalContext.current.app
     val revision by app.library.revision.collectAsStateWithLifecycle()
-    return produceState<OpenBook?>(null, id, revision) { value = app.library.open(id) }.value
+    return produceState<Result<OpenBook>?>(null, id, revision) {
+        value = try {
+            app.library.open(id)?.let { Result.success(it) } ?: Result.failure(IllegalStateException("missing"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }.value
 }
+
+@Composable
+fun openBook(id: String): OpenBook? = openedBook(id)?.getOrNull()
 
 @Composable
 fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: PaddingValues) {
     val app = LocalContext.current.app
     val scope = rememberCoroutineScope()
-    val book = remember(id) { app.library.books }.collectAsStateWithLifecycle(emptyList()).value.firstOrNull { it.id == id } ?: return
+    val books = remember(id) { app.library.books }.collectAsStateWithLifecycle(null).value
+    val book = books?.firstOrNull { it.id == id }
+    if (book == null) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) { BackButton(nav) }
+            if (books != null) Text("Cartea nu mai este în bibliotecă.", Modifier.padding(36.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
     val open = openBook(id)
     var menu by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
-    var downloading by remember { mutableStateOf(false) }
-    var planning by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    var downloading by rememberSaveable { mutableStateOf(false) }
+    var planning by rememberSaveable { mutableStateOf(false) }
     fun listen(at: Position = book.position) { app.player.play(book, at); nav.navigate("player") { launchSingleTop = true } }
 
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Înapoi") }
+                BackButton(nav)
                 Column {
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Mai multe") }
                     DropdownMenu(menu, { menu = false }) {
@@ -124,11 +145,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
             Spacer(Modifier.height(16.dp))
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 Column {
-                    LinkRow(Icons.Rounded.EventNote, "Plan de citit", when (val g = book.goal) {
-                        null -> "Alege un termen sau un timp pe zi"
-                        is Goal.ByDate -> "Până pe ${g.deadline.pretty()}"
-                        is Goal.PerDay -> "${count(g.minutes.toLong(), "minut", "minute")} pe zi"
-                    }) { planning = true }
+                    LinkRow(Icons.AutoMirrored.Rounded.EventNote, "Plan de citit", goalText(book.goal)) { planning = true }
                     if (book.hasText) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         DownloadRow(book, open, settings) { downloading = true }
@@ -181,7 +198,8 @@ private fun DownloadRow(book: Book, open: OpenBook?, settings: Settings, onClick
         value = open?.let { o -> withContext(Dispatchers.Default) { o.content.chapters.indices.count { o.chunks(it).isNotEmpty() && app.narrator.savedShare(o, it, settings.voice) >= 1f } } }
     }
     val text = when {
-        !settings.naturalVoice || !settings.hasGoogleKey -> "Activează vocea naturală în Setări"
+        !settings.naturalVoice -> "Activează vocea naturală în Setări"
+        !settings.hasGoogleKey -> "Adaugă cheia Google în Setări"
         status?.error != null -> status!!.error!!
         (status?.left ?: 0) > 0 -> (if (status!!.waiting) "Aștept conexiunea" else "Se descarcă") + " · ${count(status!!.left.toLong(), "capitol rămas", "capitole rămase")}"
         (saved ?: 0) > 0 -> "${count(saved!!.toLong(), "capitol", "capitole")} pe telefon"
@@ -195,7 +213,7 @@ private fun DownloadRow(book: Book, open: OpenBook?, settings: Settings, onClick
 private fun DownloadDialog(book: Book, open: OpenBook, settings: Settings, onClose: () -> Unit) {
     val app = LocalContext.current.app
     val status by remember(book.id) { app.downloads.status(book.id) }.collectAsStateWithLifecycle(null)
-    var wifi by remember { mutableStateOf(true) }
+    var wifi by rememberSaveable { mutableStateOf(true) }
     val ready = settings.naturalVoice && settings.hasGoogleKey
     val from = book.chapter.coerceIn(open.content.chapters.indices)
     // Counts only what Google has not recorded yet, since that is what uses up the monthly allowance.
@@ -207,28 +225,27 @@ private fun DownloadDialog(book: Book, open: OpenBook, settings: Settings, onClo
     val rest = missing.orEmpty().filterKeys { it >= from }
     val next = rest.entries.take(3)
     fun start(chapters: List<Int>) { app.narrator.retryNow(); app.downloads.start(book.id, chapters, wifi); onClose() }
-    fun chars(n: Int) = "%,d".format(n).replace(',', '.') + " caractere"
 
     AlertDialog(
         onClose, title = { Text("Descarcă audio") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     !ready -> Text("Descărcarea folosește vocea naturală Google. Adaugă întâi cheia în Setări. Vocea telefonului merge fără internet și fără descărcare.")
                     missing == null -> Text("Calculez…")
                     rest.isEmpty() -> Text("Tot ce urmează este deja pe telefon.")
                     else -> {
-                        Text("Următoarele ${count(next.size.toLong(), "capitol", "capitole")}: ${chars(next.sumOf { it.value })}\nTot restul cărții: ${chars(rest.values.sum())}")
-                        Text("Luna aceasta mai ai ${chars((settings.monthlyLimit - settings.usedThisMonth).coerceAtLeast(0).toInt())} până la limita din Setări. Când o atingi, descărcarea se oprește.", style = MaterialTheme.typography.bodySmall)
-                        Row(verticalAlignment = Alignment.CenterVertically) { Text("Doar pe Wi-Fi", Modifier.weight(1f)); Switch(wifi, { wifi = it }) }
+                        Text("${nextChapters(next.size)}: ${characters(next.sumOf { it.value }.toLong())}\nTot restul cărții: ${characters(rest.values.sum().toLong())}")
+                        Text("Luna aceasta mai ai ${characters((settings.monthlyLimit - settings.usedThisMonth).coerceAtLeast(0))} până la limita din Setări. Când o atingi, descărcarea se oprește.", style = MaterialTheme.typography.bodySmall)
+                        SwitchRow(wifi, { wifi = it }) { Text("Doar pe Wi-Fi") }
                     }
                 }
             }
         },
         confirmButton = {
-            if (ready && rest.isNotEmpty()) Row {
+            if (ready && rest.isNotEmpty()) {
                 if (rest.size > next.size) TextButton({ start(rest.keys.toList()) }) { Text("Tot restul") }
-                TextButton({ start(next.map { it.key }) }) { Text("Următoarele ${next.size}") }
+                TextButton({ start(next.map { it.key }) }) { Text(nextChapters(next.size)) }
             } else TextButton(onClose) { Text("Închide") }
         },
         dismissButton = { if ((status?.left ?: 0) > 0) TextButton({ app.downloads.cancel(book.id); onClose() }) { Text("Oprește") } },
@@ -237,17 +254,17 @@ private fun DownloadDialog(book: Book, open: OpenBook, settings: Settings, onClo
 
 @Composable
 private fun EditDialog(book: Book, onClose: () -> Unit, onSave: (String, String, Lang) -> Unit) {
-    var title by remember { mutableStateOf(book.title) }
-    var author by remember { mutableStateOf(book.author) }
-    var lang by remember { mutableStateOf(book.lang) }
+    var title by rememberSaveable { mutableStateOf(book.title) }
+    var author by rememberSaveable { mutableStateOf(book.author) }
+    var lang by rememberSaveable { mutableStateOf(book.lang) }
     AlertDialog(
         onClose, title = { Text("Detaliile cărții") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Titlu") })
                 OutlinedTextField(author, { author = it }, label = { Text("Autor") })
                 Text("Limba în care se citește cu voce", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(lang == Lang.RO, { lang = Lang.RO }, { Text("Română") })
                     FilterChip(lang == Lang.EN, { lang = Lang.EN }, { Text("Engleză") })
                 }
@@ -294,7 +311,7 @@ fun SkippedScreen(id: String, nav: NavHostController) {
         }
     }
     Scaffold(topBar = {
-        TopAppBar({ Text("Ce sare vocea") }, navigationIcon = { IconButton({ nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Înapoi") } })
+        TopAppBar({ Text("Ce sare vocea") }, navigationIcon = { BackButton(nav) })
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
             item { Text(if (open != null && groups.isEmpty()) "Vocea citește tot textul acestei cărți." else "Pornește comutatorul la pasajele pe care vrei totuși să le auzi. Ca să sari peste un paragraf anume, ține apăsat pe el în timp ce citești.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -302,13 +319,9 @@ fun SkippedScreen(id: String, nav: NavHostController) {
                 item { SectionTitle(reason?.label() ?: "Sărite de tine") }
                 items(items.size) { i ->
                     val item = items[i]
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            if (item.count > 1) Text(if (item.count >= 20 && item.count % 100 !in 1..19) "de ${item.count} de ori" else "de ${item.count} ori", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(item.read, { on -> scope.launch { app.library.setReadAloud(id, item.blocks, if (reason == null) null else if (on) true else null) } })
+                    SwitchRow(item.read, { on -> scope.launch { app.library.setReadAloud(id, item.blocks, if (reason == null) null else if (on) true else null) } }, Modifier.padding(vertical = 8.dp)) {
+                        Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        if (item.count > 1) Text(times(item.count), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }

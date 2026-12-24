@@ -17,20 +17,25 @@ import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import ro.tihna.core.Lang
 
 enum class CloudProblem(val message: String) {
     OFFLINE("Fără internet: citesc cu vocea telefonului."),
     BAD_KEY("Cheia Google nu este validă. Citesc cu vocea telefonului."),
     NOT_ENABLED("Contul Google nu are activat serviciul Text-to-Speech sau facturarea. Citesc cu vocea telefonului."),
-    BUSY("Google a limitat temporar cererile. Citesc cu vocea telefonului."),
+    BUSY("Google este ocupat momentan. Citesc cu vocea telefonului."),
     LIMIT("Ai atins limita lunară setată pentru vocea naturală. Citesc cu vocea telefonului."),
+    REFUSED("Google nu a acceptat acest pasaj. Citesc cu vocea telefonului."),
+    STORAGE("Telefonul nu mai are loc pentru vocea naturală. Citesc cu vocea telefonului."),
     OTHER("Vocea Google nu răspunde corect. Citesc cu vocea telefonului."),
 }
 
-class CloudException(val problem: CloudProblem, cause: Throwable? = null) : IOException(problem.message, cause)
+/** [maybePaid] when Google may have done the work even though its answer never arrived. */
+class CloudException(val problem: CloudProblem, cause: Throwable? = null, val maybePaid: Boolean = false) : IOException(problem.message, cause)
 
 data class NaturalVoice(val id: String, val label: String)
 
@@ -50,7 +55,9 @@ class GoogleVoice(private val endpoint: String = "https://texttospeech.googleapi
         .connectTimeout(6, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).callTimeout(50, TimeUnit.SECONDS).build()
 
     suspend fun mp3(text: String, lang: Lang, voice: String, key: String): ByteArray {
-        val body = buildJsonObject {
+        // Anything else cannot even be put in a request.
+        if (key.any { it !in '!'..'~' }) throw CloudException(CloudProblem.BAD_KEY)
+        val json = buildJsonObject {
             putJsonObject("input") { put("text", text) }
             putJsonObject("voice") {
                 put("languageCode", lang.tag)
@@ -58,18 +65,25 @@ class GoogleVoice(private val endpoint: String = "https://texttospeech.googleapi
             }
             putJsonObject("audioConfig") { put("audioEncoding", "MP3") }
         }.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        var sent = false
+        val body = object : RequestBody() {
+            override fun contentType() = json.contentType()
+            override fun contentLength() = json.contentLength()
+            override fun writeTo(sink: BufferedSink) { sent = true; json.writeTo(sink) }
+        }
         val request = Request.Builder().url(endpoint).header("X-Goog-Api-Key", key).post(body).build()
         val (code, answer) = try {
             http.newCall(request).await()
         } catch (e: IOException) {
-            throw CloudException(CloudProblem.OFFLINE, e)
+            throw CloudException(CloudProblem.OFFLINE, e, maybePaid = sent)
         }
         if (code != 200) {
             throw CloudException(
                 when {
                     "API_KEY_INVALID" in answer || code == 401 -> CloudProblem.BAD_KEY
                     code == 403 -> CloudProblem.NOT_ENABLED
-                    code == 429 -> CloudProblem.BUSY
+                    code == 429 || code >= 500 -> CloudProblem.BUSY
+                    code == 400 -> CloudProblem.REFUSED
                     else -> CloudProblem.OTHER
                 },
             )
@@ -77,7 +91,7 @@ class GoogleVoice(private val endpoint: String = "https://texttospeech.googleapi
         return try {
             Base64.decode(Json.parseToJsonElement(answer).jsonObject.getValue("audioContent").jsonPrimitive.content, Base64.DEFAULT)
         } catch (e: Exception) {
-            throw CloudException(CloudProblem.OTHER, e)
+            throw CloudException(CloudProblem.OTHER, e, maybePaid = true)
         }
     }
 

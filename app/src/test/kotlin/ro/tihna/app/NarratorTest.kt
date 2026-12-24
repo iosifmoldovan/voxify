@@ -1,8 +1,14 @@
 package ro.tihna.app
 
+import java.io.File
 import java.util.Base64
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import ro.tihna.app.data.OpenBook
 import ro.tihna.app.data.Settings
+import ro.tihna.app.voice.CloudException
 import ro.tihna.app.voice.CloudProblem
 import ro.tihna.app.voice.GoogleVoice
 import ro.tihna.app.voice.Narrator
@@ -33,9 +40,11 @@ class NarratorTest {
     private val mp3 = ByteArray(192 * 50).also { for (i in 0 until 50) byteArrayOf(-1, 0xF3.toByte(), 0x84.toByte(), 0xC4.toByte()).copyInto(it, i * 192) }
     private fun spoken() = MockResponse(body = """{"audioContent":"${Base64.getEncoder().encodeToString(mp3)}"}""")
 
+    private fun slowly() = spoken().newBuilder().headersDelay(500, TimeUnit.MILLISECONDS).build()
+
     @Before fun start() {
         server.start()
-        narrator = Narrator(context, settings, GoogleVoice(server.url("/v1/text:synthesize").toString()), phone, world.library::dir)
+        narrator = Narrator(context, settings, GoogleVoice(server.url("/v1/text:synthesize").toString()), phone, world.scope, world.library::dir)
         val book = world.book(world.text("n.txt", "Pe la 1848, dl. Popescu locuia la Iași.\n\nEra o seară liniștită de toamnă."))
         open = world.run { world.library.open(book.id)!! }
         world.run {
@@ -91,5 +100,62 @@ class NarratorTest {
         assertFalse(world.run { narrator.audio(open, open.chunks(0)[0]) }.natural)
         assertEquals(CloudProblem.LIMIT, narrator.problem.value)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test fun `a recording asked for is kept even if the listener skips on`() {
+        server.enqueue(slowly())
+        val chunk = open.chunks(0)[0]
+        val listener = world.scope.launch { narrator.audio(open, chunk) }
+        waitUntil("the request") { server.requestCount == 1 }
+        listener.cancel()
+        assertTrue(world.run { narrator.audio(open, chunk) }.natural)
+        assertEquals(1, server.requestCount)
+        assertEquals(chunk.spoken.length.toLong(), used() - usedBefore)
+        assertTrue(phone.said.isEmpty())
+    }
+
+    @Test fun `requests in parallel do not pass the monthly limit`() {
+        repeat(4) { server.enqueue(slowly()) }
+        val chunk = open.chunks(0)[0]
+        world.run { settings.update { it.copy(monthlyLimit = usedBefore + chunk.spoken.length + 5) } }
+        val texts = listOf("a", "b", "c", "d").map { chunk.copy(spoken = chunk.spoken.dropLast(1) + it) }
+        val results = world.run { texts.map { world.scope.async { runCatching { narrator.natural(open, it) } } }.awaitAll() }
+        assertEquals(1, results.count { it.isSuccess })
+        assertTrue(results.mapNotNull { it.exceptionOrNull() }.all { (it as CloudException).problem == CloudProblem.LIMIT })
+        assertEquals(1, server.requestCount)
+        assertEquals(chunk.spoken.length.toLong(), used() - usedBefore)
+    }
+
+    @Test fun `a recording that cannot be saved is not bought again and again`() {
+        server.enqueue(spoken())
+        File(world.library.dir(open.id), "audio").writeText("in the way")
+        repeat(3) { assertFalse(world.run { narrator.audio(open, open.chunks(0)[0]) }.natural) }
+        assertEquals(CloudProblem.STORAGE, narrator.problem.value)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun `an answer lost on the way still counts, because google may charge for it`() {
+        server.enqueue(MockResponse.Builder().onResponseStart(SocketEffect.CloseSocket()).build())
+        val chunk = open.chunks(0)[0]
+        assertFalse(world.run { narrator.audio(open, chunk) }.natural)
+        assertEquals(CloudProblem.OFFLINE, narrator.problem.value)
+        assertEquals(chunk.spoken.length.toLong(), used() - usedBefore)
+    }
+
+    @Test fun `a server error is temporary and costs nothing`() {
+        server.enqueue(MockResponse(code = 503))
+        assertFalse(world.run { narrator.audio(open, open.chunks(0)[0]) }.natural)
+        assertEquals(CloudProblem.BUSY, narrator.problem.value)
+        assertEquals(usedBefore, used())
+    }
+
+    @Test fun `a refused passage goes to the phone and the next one back to google`() {
+        server.enqueue(MockResponse(code = 400, body = """{"error":{"code":400,"status":"INVALID_ARGUMENT"}}"""))
+        server.enqueue(spoken())
+        val chunk = open.chunks(0)[0]
+        assertFalse(world.run { narrator.audio(open, chunk) }.natural)
+        assertEquals(CloudProblem.REFUSED, narrator.problem.value)
+        assertTrue(world.run { narrator.audio(open, chunk.copy(spoken = "Altceva.")) }.natural)
+        assertNull(narrator.problem.value)
     }
 }

@@ -24,7 +24,7 @@ class TihnaApp : Application() {
     val db by lazy { Room.databaseBuilder(this, TihnaDb::class.java, "tihna.db").build() }
     val settings by lazy { SettingsStore(this) }
     val library by lazy { Library(this, db, scope) }
-    val narrator by lazy { Narrator(this, settings, GoogleVoice(), PhoneVoice(this), library::dir) }
+    val narrator by lazy { Narrator(this, settings, GoogleVoice(), PhoneVoice(this), scope, library::dir) }
     val downloads by lazy { Downloads(this) }
     val player by lazy {
         BookPlayer(this, library, narrator, scope, db.books()::get, db.books()::lastOpened).also { p ->

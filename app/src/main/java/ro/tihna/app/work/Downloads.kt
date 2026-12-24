@@ -18,8 +18,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import ro.tihna.app.app
+import ro.tihna.app.data.OpenBook
 import ro.tihna.app.voice.CloudException
 import ro.tihna.app.voice.CloudProblem
+import ro.tihna.core.Chunk
 
 /** Records one chapter with the natural voice, so that it plays without internet. */
 class ChapterDownload(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -28,15 +30,22 @@ class ChapterDownload(context: Context, params: WorkerParameters) : CoroutineWor
         val book = app.library.open(inputData.getString(BOOK)!!) ?: return Result.success()
         val chunks = book.chunks(inputData.getInt(CHAPTER, 0))
         return try {
-            chunks.chunked(4).forEach { group ->
-                coroutineScope { group.map { async { app.narrator.natural(book, it) ?: throw CloudException(CloudProblem.BAD_KEY) } }.awaitAll() }
-            }
+            chunks.chunked(4).forEach { group -> coroutineScope { group.map { async { record(book, it) } }.awaitAll() } }
             Result.success()
         } catch (e: CloudException) {
             when (e.problem) {
                 CloudProblem.OFFLINE, CloudProblem.BUSY -> Result.retry()
                 else -> Result.failure(workDataOf(ERROR to e.problem.message.substringBefore(" Citesc")))
             }
+        }
+    }
+
+    /** A passage Google will not read is left for the phone's voice; the others are still worth having. */
+    private suspend fun record(book: OpenBook, chunk: Chunk) {
+        try {
+            applicationContext.app.narrator.natural(book, chunk) ?: throw CloudException(CloudProblem.BAD_KEY)
+        } catch (e: CloudException) {
+            if (e.problem != CloudProblem.REFUSED) throw e
         }
     }
 

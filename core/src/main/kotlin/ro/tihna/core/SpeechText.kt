@@ -106,6 +106,8 @@ class SpeechText(private val lang: Lang) {
             Rule("\\.{4,}", Rule.contains("....")) { "…" },
             Rule("\\s+([,.;:!?…])", Rule.always) { it.groupValues[1] },
             Rule(",\\s*,", Rule.has(",")) { "," },
+            // What is left where a web address stood: "visit: www.gutenberg.org."
+            Rule("(?<=\\p{L})[:,;]\\.(?=\\s|$)", Rule.contains(":.", ",.", ";.")) { "." },
             Rule("[ \\t\\r\\n]+", Rule.always) { " " },
         )
 

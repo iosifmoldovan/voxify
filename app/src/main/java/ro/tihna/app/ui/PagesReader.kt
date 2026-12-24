@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -169,7 +170,7 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
             left = next
             consumed
         }
-        Box(Modifier.fillMaxSize().scrollable(pan, Orientation.Horizontal)) {
+        Box(Modifier.fillMaxSize().navigationBarsPadding().scrollable(pan, Orientation.Horizontal)) {
             LazyColumn(
                 Modifier.width(width).offset { IntOffset(-left.roundToInt(), 0) }, list,
                 contentPadding = PaddingValues(top = 84.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp),

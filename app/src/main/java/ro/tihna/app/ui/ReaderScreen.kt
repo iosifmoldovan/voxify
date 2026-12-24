@@ -186,7 +186,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
     SystemBars(lightTop = if (barShown) lightApp else colors.isLight, lightBottom = if (voice != null || selection != null) lightApp else colors.isLight)
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
-        LazyColumn(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal)), list, contentPadding = PaddingValues(top = 84.dp, bottom = 130.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        LazyColumn(Modifier.navigationBarsPadding().fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal)), list, contentPadding = PaddingValues(top = 84.dp, bottom = 130.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             item {
                 if (chapter > 0) TextButton({ jump(Position(chapter - 1)) }) { Text("Capitolul anterior", color = colors.faint) }
             }

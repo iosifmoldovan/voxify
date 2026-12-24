@@ -13,6 +13,10 @@ class NarrationTest {
         assertEquals(listOf("A costat 3.5 lei."), split("A costat 3.5 lei."))
         assertEquals(listOf("Domnea Carol I.", "Era pace."), split("Domnea Carol I. Era pace."))
         assertEquals(listOf("Vers unu", "Vers doi"), split("Vers unu\nVers doi"))
+        assertEquals(listOf("A dat din cap.", "Apoi a plecat.", "Vezi cap. 3 și cap. IV."), split("A dat din cap. Apoi a plecat. Vezi cap. 3 și cap. IV."))
+        assertEquals(listOf("Alexandru I. Cuza a venit pe 5 dec. 1859."), split("Alexandru I. Cuza a venit pe 5 dec. 1859."))
+        assertEquals(listOf("– Stai! – strigă el.", "– Nu!"), split("– Stai! – strigă el. – Nu!"))
+        assertEquals(listOf("He said no.", "Then he left."), split("He said no. Then he left."))
     }
 
     private val content = BookContent(
@@ -51,6 +55,33 @@ class NarrationTest {
         val chunks = Narration.chunks(BookContent("", "", Lang.RO, listOf(Chapter("", listOf(Block(BlockKind.PARAGRAPH, long))))), 0, 300)
         assertTrue(chunks.all { it.spoken.length <= 300 })
         assertEquals(long.length, chunks.last().segments.last().end)
+    }
+
+    private fun check(blocks: List<Block>, max: Int): List<Chunk> {
+        val chunks = Narration.chunks(BookContent("", "", Lang.RO, listOf(Chapter("", blocks))), 0, max)
+        chunks.forEach { assertTrue("${it.spoken.length}: ${it.spoken}", it.spoken.length <= max) }
+        // Every word of the source is inside some segment, in order.
+        blocks.forEachIndexed { b, block ->
+            val parts = chunks.flatMap { it.segments }.filter { it.block == b }
+            assertEquals(block.text.filter { !it.isWhitespace() }, parts.joinToString("") { block.text.substring(it.start, it.end) }.filter { !it.isWhitespace() })
+        }
+        return chunks
+    }
+
+    @Test fun headingsHoldingWholeParagraphsAreBroken() {
+        val chunks = check(listOf(Block(BlockKind.HEADING, "O frază întreagă pusă greșit în titlu, cu virgulă. ".repeat(200).trim())), 480)
+        assertTrue(chunks.size > 15)
+        assertTrue(chunks.none { ",." in it.spoken })
+        assertEquals(Narration.PAUSE_SENTENCE, chunks[0].pauseMs)
+        check(listOf(Block(BlockKind.HEADING, "FĂRĂ PUNCT ȘI FĂRĂ SFÂRȘIT ".repeat(100).trim())), 480)
+        check(listOf(Block(BlockKind.HEADING, "x".repeat(3000))), 480)
+    }
+
+    @Test fun chunksStayWithinTheLimitAfterExpansion() {
+        val dense = listOf("2 km² 2 m² 22222 kg ", "§", "222222 de pagini, ", "etc. ș.a.m.d. î.e.n. ", "nr. 2 bl. 2 sc. 2 ap. 2 ")
+        for (piece in dense) for (kind in listOf(BlockKind.PARAGRAPH, BlockKind.HEADING)) for (max in listOf(80, 480)) {
+            check(listOf(Block(kind, piece.repeat(150).trim())), max)
+        }
     }
 
     @Test fun indexRoundTrips() {

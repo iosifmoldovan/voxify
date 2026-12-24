@@ -12,6 +12,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,16 +33,19 @@ class PhoneVoice(private val context: Context) : OfflineVoice {
     private var ready: Lang? = null
 
     override suspend fun wav(text: String, lang: Lang): ByteArray = lock.withLock {
-        val tts = engine ?: start().also { engine = it }
+        if (text.length > TextToSpeech.getMaxSpeechInputLength()) throw NoVoiceException("Acest pasaj este prea lung pentru vocea telefonului. Sari peste el și apasă play.")
+        // Starting takes a while, so a skip meanwhile leaves the engine ready for the next passage.
+        val tts = engine ?: withContext(NonCancellable) { start().also { engine = it } }
         if (ready != lang) {
             choose(tts, lang)
             ready = lang
         }
         val file = File.createTempFile("voice", ".wav", context.cacheDir)
         try {
-            speak(tts, text, file)
+            // An engine that dies in the middle of a passage never says so.
+            withTimeoutOrNull(SPEAK_TIMEOUT_MS) { speak(tts, text, file) } ?: throw IOException("Voice engine went silent")
             withContext(Dispatchers.IO) { file.readBytes() }
-        } catch (e: Exception) {
+        } catch (e: IOException) {
             // A crashed engine never recovers on the same connection.
             tts.shutdown()
             engine = null
@@ -90,5 +94,8 @@ class PhoneVoice(private val context: Context) : OfflineVoice {
         if (tts.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) fail("Voice engine refused the text")
     }
 
-    private companion object { const val START_TIMEOUT_MS = 20_000L }
+    private companion object {
+        const val START_TIMEOUT_MS = 20_000L
+        const val SPEAK_TIMEOUT_MS = 60_000L
+    }
 }

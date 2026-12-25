@@ -104,11 +104,24 @@ class InkTest {
         val pixels = IntArray(w * h) { i -> val x = i % w; val y = i / w; if (x in 20..79 && y in 14..125 && (x + y) % 3 == 0) 0xFF202020.toInt() else 0xFFF4F0E4.toInt() }
         val content = Margins.content(pixels, w, h)!!
         assertEquals(0.2f, content.left, 0.02f); assertEquals(0.8f, content.right, 0.02f)
-        val common = Margins.common(List(10) { content } + Crop())
-        assertEquals(0.18f, common.left, 0.02f)
-        assertEquals(Crop(), Margins.of(common, Crop()))
+        val common = Margins.common((List(10) { content } + Crop()).withIndex().associate { it.index to it.value })
+        assertEquals(0.18f, common.of(3).left, 0.02f)
+        assertEquals(Crop(), Margins.of(common, 2, Crop()))
         assertNull(Margins.content(IntArray(w * h) { -1 }, w, h))
-        assertEquals(Crop(), Margins.common(emptyList()))
+        assertEquals(Trim(), Margins.common(emptyMap()))
+    }
+
+    /** As in a book made for printing: the white for the binding is right on one page and left on the next. */
+    @Test fun `facing pages have as much white on the left as on the right`() {
+        val left = Crop(0.10f, 0.1f, 0.82f, 0.9f); val right = Crop(0.18f, 0.1f, 0.90f, 0.9f)
+        val trim = Margins.common((1..16).associateWith { if (it % 2 == 0) left else right })
+        for ((page, content) in listOf(4 to left, 5 to right, 6 to left.copy(left = 0.07f, right = 0.85f), 7 to right.copy(left = 0.3f))) {
+            val crop = Margins.of(trim, page, content)
+            val body = if (page % 2 == 0) left else right
+            assertEquals("Page $page", body.left - crop.left, crop.right - body.right, 0.001f)
+            assertTrue(crop.left <= content.left && crop.right >= content.right)
+        }
+        assertEquals(trim.even.width, trim.odd.width, 0.001f)
     }
 
     @Test fun `a word document can be opened`() {

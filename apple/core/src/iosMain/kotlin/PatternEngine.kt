@@ -12,6 +12,8 @@ import platform.Foundation.NSRegularExpressionCaseInsensitive
 import platform.Foundation.NSTextCheckingResult
 import platform.Foundation.firstMatchInString
 import platform.Foundation.matchesInString
+import platform.Foundation.numberOfRanges
+import platform.Foundation.rangeAtIndex
 
 internal actual fun patternEngine(pattern: String, ignoreCase: Boolean): PatternEngine = object : PatternEngine {
     private val regex = NSRegularExpression.regularExpressionWithPattern(pattern, if (ignoreCase) NSRegularExpressionCaseInsensitive else 0u, null) ?: throw IllegalArgumentException("Not a pattern: $pattern")

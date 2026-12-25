@@ -54,12 +54,16 @@ jobs:
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
       - name: Make the project
         run: brew install xcodegen && cd apple/ios && xcodegen
+      - name: Test the core with the engine of Apple
+        if: ${{ !contains(github.event.head_commit.message, '[tested]') }}
+        continue-on-error: true
+        run: ./gradlew :apple:core:iosSimulatorArm64Test
       - name: Build for the simulator
         run: |
           set -o pipefail
-          xcodebuild -project apple/ios/Voxify.xcodeproj -scheme Voxify -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath out CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -vE '^\s*(cd|export|/bin|builtin)' | tail -400
-      - name: Open it on an iPad
-        run: apple/ios/look.sh out/Build/Products/Debug-iphonesimulator/Voxify.app
+          xcodebuild build-for-testing -project apple/ios/Voxify.xcodeproj -scheme Voxify -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath out CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= 2>&1 > build.txt || { grep -vE '^\s*(cd|export|/Applications|builtin)' build.txt | tail -300 | cut -c1-600; exit 1; }
+      - name: Walk through the app on an iPad
+        run: apple/ios/look.sh
       - name: Show the screens
         if: always()
         run: for f in shots/*.jpg; do [ -e "$f" ] && base64 -b 6000 -i "$f" | sed "s|^|SCREEN $(basename "$f") |"; done; true

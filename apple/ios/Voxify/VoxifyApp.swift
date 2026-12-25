@@ -5,7 +5,13 @@ import VoxifyKit
 struct VoxifyMain: App {
     @Environment(\.scenePhase) private var phase
 
-    init() { Voxify.shared.start() }
+    init() {
+        Voxify.shared.start()
+        #if DEBUG
+        // Books for the walk through the screens in the simulator.
+        ProcessInfo.processInfo.environment["VOXIFY_OPEN"]?.split(separator: "|").forEach { Voxify.shared.open(url: URL(fileURLWithPath: String($0))) }
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {

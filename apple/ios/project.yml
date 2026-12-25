@@ -90,8 +90,18 @@ targets:
       path: Share/Share.entitlements
       properties:
         com.apple.security.application-groups: [group.ro.voxify.app]
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: Voxify }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ro.voxify.app.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
 schemes:
   Voxify:
-    build: { targets: { Voxify: all } }
+    build: { targets: { Voxify: all, UITests: [test] } }
+    test: { config: Debug, targets: [UITests] }
     run: { config: Debug }
     archive: { config: Release }

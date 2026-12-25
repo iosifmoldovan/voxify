@@ -28,18 +28,34 @@ object Margins {
         return Crop(l.toFloat() / width, t.toFloat() / height, (r + 1f) / width, (b + 1f) / height)
     }
 
-    /** One crop for the whole book, so that the letters keep their size from page to page. */
-    fun common(pages: List<Crop>): Crop {
-        if (pages.isEmpty()) return Crop()
-        fun edge(values: List<Float>) = values.sorted()[(values.size * 0.15f).toInt()]
-        val air = 0.02f
-        val crop = Crop(
-            (edge(pages.map { it.left }) - air).coerceIn(0f, 0.3f), (edge(pages.map { it.top }) - air).coerceIn(0f, 0.3f),
-            1 - (edge(pages.map { 1 - it.right }) - air).coerceIn(0f, 0.3f), 1 - (edge(pages.map { 1 - it.bottom }) - air).coerceIn(0f, 0.3f),
-        )
-        return if (crop.width > 0.96f && crop.height > 0.96f) Crop() else crop
+    /**
+     * One size for the whole book, so that the letters keep theirs from page to page. Printed books leave more white on the side
+     * where they are bound, right on one page and left on the next, so each of the two kinds of pages is centred on its own text.
+     */
+    fun common(pages: Map<Int, Crop>): Trim {
+        if (pages.isEmpty()) return Trim()
+        // A few pages with something in the margin do not decide for the others.
+        fun edge(values: List<Float>) = values.sorted()[(values.size * 0.2f).toInt()]
+        val top = (edge(pages.values.map { it.top }) - AIR).coerceIn(0f, 0.3f)
+        val bottom = 1 - (edge(pages.values.map { 1 - it.bottom }) - AIR).coerceIn(0f, 0.3f)
+        val kinds = List(2) { kind -> pages.filterKeys { it % 2 == kind }.values.takeIf { it.size > 1 } ?: pages.values }
+        val sides = kinds.map { k -> (edge(k.map { it.left }) - AIR).coerceIn(0f, 0.3f) to 1 - (edge(k.map { 1 - it.right }) - AIR).coerceIn(0f, 0.3f) }
+        val width = sides.maxOf { (l, r) -> r - l }
+        if (width > 0.96f && bottom - top > 0.96f) return Trim()
+        val (even, odd) = sides.map { (l, r) -> ((l + r - width) / 2).coerceIn(0f, 1 - width).let { Crop(it, top, it + width, bottom) } }
+        return Trim(even, odd)
     }
 
-    /** The crop of one page: nothing printed on it is ever cut off. */
-    fun of(common: Crop, content: Crop?): Crop = if (content == null) common else common + content
+    /** The crop of one page: nothing printed on it is ever cut off, and what is added is added on both sides. */
+    fun of(trim: Trim, page: Int, content: Crop?): Crop {
+        val c = trim.of(page)
+        if (content == null) return c
+        val more = maxOf(c.left - content.left, content.right - c.right, 0f)
+        return Crop((c.left - more).coerceAtLeast(0f), minOf(c.top, content.top), (c.right + more).coerceAtMost(1f), maxOf(c.bottom, content.bottom))
+    }
+
+    private const val AIR = 0.02f
 }
+
+/** What is shown of the pages of a book, counted from zero: the even ones and the odd ones. */
+data class Trim(val even: Crop = Crop(), val odd: Crop = Crop()) { fun of(page: Int) = if (page % 2 == 0) even else odd }

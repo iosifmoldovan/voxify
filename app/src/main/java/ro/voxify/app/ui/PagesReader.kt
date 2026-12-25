@@ -59,6 +59,7 @@ import ro.voxify.core.Ink
 import ro.voxify.core.InkStroke
 import ro.voxify.core.InkText
 import ro.voxify.core.Margins
+import ro.voxify.core.Trim
 import ro.voxify.core.Passage
 import ro.voxify.core.PageWords
 import ro.voxify.core.Words
@@ -314,10 +315,10 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
         value = found.groupBy { it.box.page }
     }
     val words = remember(open) { mutableStateMapOf<Int, PageWords>() }
-    val common by produceState(Crop(), settings.trimPages, cache) {
-        value = Crop()
-        // A sample from all over the book, without its cover.
-        if (settings.trimPages) value = Margins.common((1..14).map { (count - 1L) * it / 14 }.distinct().mapNotNull { cache.content(it.toInt()) })
+    val common by produceState(Trim(), settings.trimPages, cache) {
+        value = Trim()
+        // A sample from all over the book, without its cover: every time a page and the one facing it.
+        if (settings.trimPages) value = Margins.common((1..8).flatMap { n -> ((count - 1L) * n / 8).toInt().let { listOf(it - 1, it) } }.filter { it > 0 || count < 4 && it == 0 }.distinct().mapNotNull { i -> cache.content(i)?.let { i to it } }.toMap())
     }
     val shown = remember { HashMap<Int, Shown>() }
     val root = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -468,7 +469,7 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
         @Composable
         fun PrintedPage(i: Int, modifier: Modifier) {
             val image = produceState<Bitmap?>(null, i, pixels) { value = cache.get(i, pixels) ?: value }.value
-            val crop by produceState(common, i, common) { value = if (common == Crop()) common else Margins.of(common, cache.content(i)) }
+            val crop by produceState(common.of(i), i, common) { value = if (common == Trim()) Crop() else Margins.of(common, i, cache.content(i)) }
             if (image == null) { Box(modifier.aspectRatio(0.7f).background(Color.White)); return }
             LaunchedEffect(i, open) { if (book.hasText && i !in words) withContext(Dispatchers.Default) { PageMatch.words(open.content, i, printed::text) }?.let { words[i] = it } }
             val board = boards.of(i)

@@ -13,10 +13,12 @@ kotlin {
     sourceSets {
         commonMain {
             kotlin.srcDir("../../core/src/main/kotlin")
+            kotlin.exclude("ro/voxify/core/Xhtml.kt")
             dependencies {
                 api(libs.coroutines.core)
                 api(libs.serialization.json)
                 api(libs.okio)
+                api(libs.atomicfu)
                 api(libs.ksoup)
                 api(libs.datetime)
             }

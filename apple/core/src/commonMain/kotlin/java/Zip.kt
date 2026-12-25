@@ -86,7 +86,8 @@ class ZipFile(file: File) : AutoCloseable {
 
     fun entries(): Iterator<ZipEntry> = all.values.iterator()
     fun getEntry(name: String): ZipEntry? = all[name]
-    fun getInputStream(entry: ZipEntry): InputStream {
+    fun getInputStream(of: ZipEntry?): InputStream {
+        val entry = of ?: throw ZipException("No entry")
         val head = Bytes(bytes(entry.from, 30))
         if (head.u32() != 0x04034b50L) throw ZipException("Broken entry")
         head.at = 26

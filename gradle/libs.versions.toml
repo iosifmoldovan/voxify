@@ -31,10 +31,12 @@ composeMultiplatform = "1.13.0"
 okio = "3.16.4"
 ksoup = "0.2.6"
 datetime = "0.7.1"
+atomicfu = "0.29.0"
 
 [libraries]
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 ksoup = { module = "com.fleeksoft.ksoup:ksoup", version.ref = "ksoup" }
+atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }

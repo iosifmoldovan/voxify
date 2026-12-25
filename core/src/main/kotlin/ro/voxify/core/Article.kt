@@ -25,7 +25,7 @@ class Article(val title: String, val author: String, val site: String, val lang:
                 img.attr("src", name)
             }
         }
-        val out = Document.OutputSettings().syntax(Document.OutputSettings.Syntax.xml).escapeMode(Entities.EscapeMode.xhtml).prettyPrint(false)
+        val out = xhtml()
         body.ownerDocument()!!.outputSettings(out)
         fun x(s: String) = Entities.escape(s, out)
         val by = listOf(author, site).filter { it.isNotBlank() }.distinct().joinToString(", ")

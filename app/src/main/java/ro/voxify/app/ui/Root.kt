@@ -8,6 +8,16 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -134,12 +144,16 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                 Modifier.weight(1f),
                 snackbarHost = { SnackbarHost(snackbar) },
                 bottomBar = {
-                    val onTab = tabs.any { it.route == route }
+                    // Before the first screen is there, the bar is already in its place.
+                    val onTab = route == null || tabs.any { it.route == route }
+                    val mini = now != null && (onTab || route == "settings" || route?.startsWith("book/") == true)
                     Column {
-                        AnimatedVisibility(now != null && (onTab || route == "settings" || route?.startsWith("book/") == true)) {
-                            now?.let { n -> MiniPlayer(n, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = !onTab || wide) }
+                        AnimatedVisibility(mini) {
+                            now?.let { n -> MiniPlayer(n, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = false) }
                         }
-                        if (onTab && !wide) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        // The bar grows as this room shrinks, so the small player slides instead of jumping.
+                        AnimatedVisibility(mini && (!onTab || wide), enter = expandVertically(tween(BAR)), exit = shrinkVertically(tween(BAR))) { Spacer(Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)) }
+                        AnimatedVisibility(onTab && !wide, enter = expandVertically(tween(BAR)) + fadeIn(tween(BAR)), exit = shrinkVertically(tween(BAR)) + fadeOut(tween(BAR))) { NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                             tabs.forEach { tab ->
                                 NavigationBarItem(
                                     selected = route == tab.route,
@@ -147,11 +161,16 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                                     modifier = Modifier.testTag("tab-${tab.route}"), icon = { Icon(tab.icon, null) }, label = { Text(tab.label) },
                                 )
                             }
-                        }
+                        } }
                     }
                 },
             ) { padding ->
-                NavHost(nav, "home", Modifier.fillMaxSize()) {
+                NavHost(
+                    nav, "home", Modifier.fillMaxSize(),
+                    // The same for the arrow and for the gesture of the phone, which would otherwise shrink one screen over the other.
+                    enterTransition = { arrive }, exitTransition = { leave }, popEnterTransition = { arrive }, popExitTransition = { leave },
+                    predictivePopEnterTransition = { arrive }, predictivePopExitTransition = { leave },
+                ) {
                     composable("home") { ScreenPad(padding) { HomeScreen(nav, settings, padding) } }
                     composable("library") { ScreenPad(padding) { LibraryScreen(nav, settings, padding) } }
                     composable("plan") { ScreenPad(padding) { PlanScreen(nav, settings, padding, askNotifications) } }
@@ -159,7 +178,7 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                     composable("settings") { ScreenPad(padding) { SettingsScreen(nav, settings, padding) } }
                     composable("book/{id}") { ScreenPad(padding) { BookScreen(it.arguments!!.getString("id")!!, nav, settings, padding) } }
                     composable("skipped/{id}") {
-                        Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {
                             SkippedScreen(it.arguments!!.getString("id")!!, nav)
                         }
                     }
@@ -171,7 +190,7 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                         SheetScreen(entry.arguments!!.getString("id")!!.toLong(), entry.arguments?.getString("sheet")?.toLongOrNull(), nav, settings)
                     }
                     composable("voices?book={book}") {
-                        Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {
                             VoicesScreen(it.arguments?.getString("book"), nav, settings)
                         }
                     }
@@ -183,9 +202,15 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
     }
 }
 
+/** One screen is gone before the next one shows, so two of them are never seen through each other. */
+private val leave = fadeOut(tween(90))
+private val arrive = fadeIn(tween(210, delayMillis = 90))
+/** How long the bar below takes to come and go. */
+private const val BAR = 250
+
 @Composable
 private fun ScreenPad(padding: PaddingValues, content: @Composable () -> Unit) =
-    Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal)).consumeWindowInsets(padding).imePadding()) { content() }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safe(WindowInsetsSides.Horizontal)).consumeWindowInsets(padding).imePadding()) { content() }
 
 /** What is playing, on every screen: a touch opens the player. */
 @Composable

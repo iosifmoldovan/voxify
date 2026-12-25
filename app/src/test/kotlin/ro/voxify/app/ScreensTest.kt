@@ -188,11 +188,39 @@ class ScreensTest {
         run { app.settings.update { it.copy(appearance = if (dark) Appearance.DARK else Appearance.LIGHT) } }
         val openPlayer = mutableStateOf(false)
         compose.setContent {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             val settings by app.settings.flow.collectAsState(null)
             settings?.let { VoxifyRoot(it, openPlayer) {} }
         }
         repeat(6) { waitABit() }
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("tab-library")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private lateinit var back: androidx.activity.OnBackPressedDispatcher
+    private fun drag(progress: Float) = androidx.activity.BackEventCompat(0f, 400f, progress, androidx.activity.BackEventCompat.EDGE_RIGHT)
+
+    /** Two screens seen through each other, one of them shrinking, looked like a flash. */
+    @Test fun `going back with a finger never shows two screens at once`() {
+        fill()
+        start(dark = true)
+        for ((opener, there) in listOf(hasText("Amintiri din copilărie") to "Plan de citit", hasContentDescription("Setări") to "Vocea care citește")) {
+            open { first(opener).performClick() }
+            repeat(8) { compose.mainClock.advanceTimeBy(300); waitABit() }
+            val wide = text(there).fetchSemanticsNode().boundsInRoot.width
+            compose.runOnUiThread { back.dispatchOnBackStarted(drag(0f)) }
+            for (progress in listOf(0.1f, 0.2f, 0.5f)) {
+                compose.runOnUiThread { back.dispatchOnBackProgressed(drag(progress)) }
+                compose.mainClock.advanceTimeBy(50); waitABit()
+                org.junit.Assert.assertEquals("The screen shrinks", wide, text(there).fetchSemanticsNode().boundsInRoot.width, 1f)
+                val picture = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+                File("build/screens").apply { mkdirs() }.let { File(it, "95-back-${there.take(4)}-${(progress * 10).toInt()}.jpg").outputStream().use { o -> picture.compress(Bitmap.CompressFormat.JPEG, 60, o) } }
+            }
+            compose.runOnUiThread { back.onBackPressed() }
+            compose.mainClock.advanceTimeBy(120); waitABit()
+            shot("96-back-done-${there.take(4)}")
+            first(hasTestTag("tab-home")).assertExists()
+            org.junit.Assert.assertTrue(compose.onAllNodes(hasText(there)).fetchSemanticsNodes().isEmpty())
+        }
     }
 
     @Test fun `every screen opens in light colours`() {

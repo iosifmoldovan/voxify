@@ -51,7 +51,10 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: { UIColorName: "" }
         UIRequiresFullScreen: false
-        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication: [{ UISceneConfigurationName: Main, UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate }]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [audio]
         LSSupportsOpeningDocumentsInPlace: true

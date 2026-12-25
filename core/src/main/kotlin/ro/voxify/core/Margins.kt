@@ -35,7 +35,7 @@ object Margins {
     fun common(pages: Map<Int, Crop>): Trim {
         if (pages.isEmpty()) return Trim()
         // A few pages with something in the margin do not decide for the others.
-        fun edge(values: List<Float>) = values.sorted()[(values.size * 0.15f).toInt()]
+        fun edge(values: List<Float>) = values.sorted()[(values.size * 0.2f).toInt()]
         val top = (edge(pages.values.map { it.top }) - AIR).coerceIn(0f, 0.3f)
         val bottom = 1 - (edge(pages.values.map { 1 - it.bottom }) - AIR).coerceIn(0f, 0.3f)
         val kinds = List(2) { kind -> pages.filterKeys { it % 2 == kind }.values.takeIf { it.size > 1 } ?: pages.values }

@@ -95,6 +95,8 @@ class File(path: String) : Comparable<File> {
     fun delete(): Boolean = exists() && runCatching { disk.delete(at) }.isSuccess
     fun renameTo(to: File): Boolean = runCatching { disk.atomicMove(at, to.at) }.isSuccess
     fun listFiles(): Array<File>? = disk.listOrNull(at)?.map { File(this, it.name) }?.toTypedArray()
+    /** Apple clears the folder for passing files by itself. */
+    fun deleteOnExit() {}
     fun list(): Array<String>? = disk.listOrNull(at)?.map { it.name }?.toTypedArray()
 
     override fun compareTo(other: File) = path.compareTo(other.path)

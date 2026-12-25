@@ -32,8 +32,21 @@ okio = "3.16.4"
 ksoup = "0.2.6"
 datetime = "0.7.1"
 atomicfu = "0.29.0"
+cmpNavigation = "2.10.0"
+cmpLifecycle = "2.11.0"
+cmpIcons = "1.7.3"
+sqlite = "2.6.2"
 
 [libraries]
+cmp-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
+cmp-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+cmp-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
+cmp-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMultiplatform" }
+cmp-icons = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "cmpIcons" }
+cmp-navigation = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "cmpNavigation" }
+cmp-lifecycle = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "cmpLifecycle" }
+sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }
+datastore-core = { module = "androidx.datastore:datastore-preferences-core", version.ref = "datastore" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 ksoup = { module = "com.fleeksoft.ksoup:ksoup", version.ref = "ksoup" }
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }

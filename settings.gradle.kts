@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 rootProject.name = "voxify"
 include(":core", ":app")
 // The version for iPad and iPhone. It shares the files of the two above.
-include(":apple:core")
+include(":apple:core", ":apple:app")

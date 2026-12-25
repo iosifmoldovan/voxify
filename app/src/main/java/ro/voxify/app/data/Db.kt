@@ -1,9 +1,7 @@
 package ro.voxify.app.data
 
-import androidx.room.AutoMigration
 import androidx.room.ColumnInfo
 import androidx.room.Dao
-import androidx.room.Database
 import androidx.room.Delete
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -12,7 +10,6 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
-import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
@@ -251,16 +248,4 @@ interface DayDao {
         begin(DayLog(day, bookId))
         increase(day, bookId, read, heard)
     }
-}
-
-@Database(
-    entities = [Book::class, Note::class, DayLog::class, Collection::class, CollectionBook::class, PageInk::class, Notebook::class, Sheet::class, Gone::class], version = 4,
-    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4)],
-)
-abstract class VoxifyDb : RoomDatabase() {
-    abstract fun books(): BookDao
-    abstract fun notes(): NoteDao
-    abstract fun days(): DayDao
-    abstract fun collections(): CollectionDao
-    abstract fun ink(): InkDao
 }

@@ -49,6 +49,7 @@ import ro.voxify.app.voice.Narrator
 import ro.voxify.app.voice.NoVoiceException
 import ro.voxify.core.Chunk
 import ro.voxify.core.Position
+import ro.voxify.core.Relocation
 import ro.voxify.core.Segment
 
 data class NowPlaying(
@@ -235,7 +236,9 @@ class BookPlayer(
         scope.launch {
             val open = library.open(current.book.id) ?: return@launch
             if (loaded !== current || open === current.open) return@launch
-            val place = currentPosition()?.let { open.placeFor(it) }
+            val at = currentPosition() ?: return@launch close()
+            val place = withContext(Dispatchers.Default) { open.placeFor(Relocation(current.open.content, open.content).near(at)) }
+            if (loaded !== current) return@launch
             if (place == null) close() else show(Loaded(current.book, open), place)
         }
     }

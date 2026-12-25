@@ -15,6 +15,24 @@ internal fun isSceneBreak(text: String): Boolean {
     return marks > 0
 }
 
+/** The same letter without accents and in lower case, so that "Știință" is found as "stiinta". One character stays one character. */
+internal fun fold(c: Char): Char = when (val l = c.lowercaseChar()) {
+    'ă', 'â', 'á', 'à', 'ä', 'ã', 'å' -> 'a'
+    'î', 'í', 'ì', 'ï' -> 'i'
+    'ș', 'ş' -> 's'
+    'ț', 'ţ' -> 't'
+    'é', 'è', 'ê', 'ë' -> 'e'
+    'ó', 'ò', 'ô', 'ö', 'õ' -> 'o'
+    'ú', 'ù', 'û', 'ü' -> 'u'
+    'ç' -> 'c'
+    'ñ' -> 'n'
+    '’', '‘' -> '\''
+    '„', '”', '“', '«', '»' -> '"'
+    '–', '—', '‑' -> '-'
+    '\n', '\t', '\u00A0' -> ' '
+    else -> l
+}
+
 /** Runs of blanks become one space; line breaks stay, without blanks around them. */
 internal fun squeeze(text: String, keepLines: Boolean = false): String {
     val out = StringBuilder(text.length)

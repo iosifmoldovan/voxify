@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -79,6 +80,7 @@ import ro.voxify.app.data.Settings
 import ro.voxify.app.player.NowPlaying
 import ro.voxify.core.Block
 import ro.voxify.core.Position
+import ro.voxify.core.Relocation
 import ro.voxify.core.Sentences
 
 @Composable
@@ -95,6 +97,11 @@ fun ReaderScreen(id: String, at: Position?, nav: NavHostController, settings: Se
     // Once the text of a scan is recognised, a place means a paragraph and no longer a page.
     key(book.hasText) {
         val place = rememberPlace(book, at)
+        val shown = remember { arrayOf(open) }
+        if (shown[0] !== open) {
+            place.relocate(remember(open) { Relocation(shown[0].content, open.content) })
+            shown[0] = open
+        }
         if (asPages) PagesReader(book, open, place, nav, onText = { asPages = false }.takeIf { book.hasText })
         else TextReader(book, open, place, followed = at == null, nav, settings) { asPages = true }
     }
@@ -102,7 +109,7 @@ fun ReaderScreen(id: String, at: Position?, nav: NavHostController, settings: Se
 
 /** The voice on this book, without the clock, so that the text is not drawn again several times a second. */
 @Composable
-private fun voiceOn(bookId: String): NowPlaying? {
+fun voiceOn(bookId: String): NowPlaying? {
     val now = LocalContext.current.app.player.now
     fun still(n: NowPlaying?) = n?.takeIf { it.bookId == bookId }?.copy(elapsedMs = 0, chapterMs = 0)
     return remember(bookId) { now.map(::still).distinctUntilChanged() }.collectAsStateWithLifecycle(still(now.value)).value
@@ -134,6 +141,8 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
     var chrome by rememberSaveable { mutableStateOf(true) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     var noting by rememberSaveable(stateSaver = NoteSaver) { mutableStateOf<Note?>(null) }
+    var correcting by rememberSaveable { mutableStateOf<Int?>(null) }
+    var found by remember { mutableStateOf<Selection?>(null) }
 
     fun save() = app.keep(book, place, endOf(open.content, true).takeIf { pane.chapter == chapters.lastIndex && pane.atEnd })
     fun jump(to: Position) {
@@ -178,7 +187,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
         fun open(note: Note?) { if (note != null) noting = note else chrome = !chrome }
         return BlockActions(
             onLayout = { pane.layouts[index] = it },
-            onTap = { offset -> if (selection != null) touch(sentenceAt(index, offset)) else open(here.firstOrNull { it.rangeIn(block, index)?.contains(offset) == true }) },
+            onTap = { offset -> found = null; if (selection != null) touch(sentenceAt(index, offset)) else open(here.firstOrNull { it.rangeIn(block, index)?.contains(offset) == true }) },
             onHold = { offset -> sentenceAt(index, offset)?.let { selection = it } },
             onOpen = { if (selection != null) touch(whole) else open(here.firstOrNull { it.rangeIn(block, index) != null }) },
             onSelect = { selection = whole },
@@ -199,7 +208,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
                     block, style, colors, image = { app.library.image(book.id, it) },
                     marks = here.mapNotNull { n -> n.rangeIn(block, index)?.let { it to highlightColors[n.color.coerceIn(highlightColors.indices)] } },
                     active = voice?.takeIf { it.isActive && it.chapter == chapter && it.segment.block == index }?.let { it.segment.start until it.segment.end },
-                    selected = selection?.rangeIn(index, block.text.length),
+                    selected = (selection ?: found?.takeIf { it.from.chapter == chapter })?.rangeIn(index, block.text.length),
                     actions = actionsOf(index, block),
                 )
             }
@@ -213,6 +222,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
                     Text("${percent(book.progress)} · Capitole", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (book.format == BookFormat.PDF) IconButton(onPages) { Icon(Icons.Rounded.PictureAsPdf, "Pagina originală") }
+                IconButton({ sheet = "search" }) { Icon(Icons.Rounded.Search, "Caută în carte") }
                 IconButton({ sheet = "text" }) { Icon(Icons.Rounded.FormatSize, "Aspectul textului") }
             }
         }
@@ -241,6 +251,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
                             onClose = done {},
                             onColor = { c -> app.scope.launch { app.library.addNote(note(NoteKind.HIGHLIGHT, c)) }; selection = null },
                             onNote = done { noting = note(NoteKind.NOTE, 0) },
+                            onCorrect = done { correcting = chosen.from.block }.takeIf { chosen.from.block == chosen.to.block },
                             onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Citat", quote))) } },
                             onListen = done { app.player.play(book, chosen.from) },
                             onSilence = done {
@@ -261,6 +272,12 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
     when (sheet) {
         "text" -> TextSheet(settings) { sheet = null }
         "chapters" -> ChapterSheet(open, chapter, { sheet = null }) { sheet = null; jump(Position(it)) }
+        "search" -> SearchSheet(open, { sheet = null }) { hit -> sheet = null; found = Selection(hit.at, hit.at.copy(offset = hit.end)); jump(hit.at) }
+    }
+    correcting?.let { index ->
+        val block = chapters[chapter].blocks.getOrNull(index)
+        if (block == null) correcting = null
+        else CorrectionDialog(block.text, { correcting = null }) { text -> correcting = null; app.scope.launch { app.library.correct(book.id, chapter, index, text) }; message("Am corectat textul. Vocea îl citește de acum așa.") }
     }
     noting?.let { note -> NoteDialog(note) { noting = null } }
 }
@@ -282,13 +299,13 @@ private fun ChapterEnd(next: String?, colors: Page, onNext: () -> Unit) = Column
 }
 
 @Composable
-private fun ReaderPlayer(bookId: String, onOpen: () -> Unit, onToggle: () -> Unit) {
+fun ReaderPlayer(bookId: String, onOpen: () -> Unit, onToggle: () -> Unit) {
     val now by LocalContext.current.app.player.now.collectAsStateWithLifecycle()
     now?.takeIf { it.bookId == bookId }?.let { MiniPlayer(it, onOpen, onToggle, bottomInset = true) }
 }
 
 @Composable
-private fun ListenButton(onClick: () -> Unit) = Button(
+fun ListenButton(onClick: () -> Unit) = Button(
     onClick, Modifier.navigationBarsPadding().padding(bottom = 14.dp),
     colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer),
 ) { Icon(Icons.Rounded.Headphones, null, Modifier.size(20.dp)); Text("Ascultă de aici", Modifier.padding(start = 8.dp)) }

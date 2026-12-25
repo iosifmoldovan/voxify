@@ -14,35 +14,60 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
+import java.io.Closeable
 import java.io.File
 import java.io.Writer
 import ro.voxify.core.PdfLine
 import ro.voxify.core.PdfOutlineItem
 import ro.voxify.core.PdfPage
 
-class RawPdf(val pages: List<PdfPage>, val outline: List<PdfOutlineItem>, val title: String, val author: String)
+/** [pictures] are pages without text that hold a picture, which may be the picture of a text. */
+class RawPdf(val pages: List<PdfPage>, val outline: List<PdfOutlineItem>, val title: String, val author: String, val pictures: List<Int>)
+
+/** The printed lines of a PDF, one page at a time. */
+class PdfLines(context: Context, file: File) : Closeable {
+    val doc: PDDocument
+    private val stripper: PdfExtractor.LineStripper
+
+    init {
+        PDFBoxResourceLoader.init(context)
+        doc = PDDocument.load(file, MemoryUsageSetting.setupMixed(32L * 1024 * 1024).setTempDir(context.cacheDir))
+        stripper = PdfExtractor.LineStripper()
+    }
+
+    fun page(i: Int): PdfPage {
+        val box = doc.getPage(i).cropBox
+        val sideways = doc.getPage(i).rotation % 180 != 0
+        val lines = try { stripper.lines(doc, i + 1) } catch (_: RuntimeException) { emptyList() }
+        return PdfPage(if (sideways) box.height else box.width, if (sideways) box.width else box.height, lines)
+    }
+
+    fun hasPicture(i: Int): Boolean = try {
+        doc.getPage(i).resources?.let { r -> r.xObjectNames.any { r.isImageXObject(it) } } == true
+    } catch (_: Exception) {
+        false
+    }
+
+    override fun close() = doc.close()
+}
 
 object PdfExtractor {
     fun read(context: Context, file: File, onProgress: (Float) -> Unit = {}): RawPdf {
-        PDFBoxResourceLoader.init(context)
-        PDDocument.load(file, MemoryUsageSetting.setupMixed(32L * 1024 * 1024).setTempDir(context.cacheDir)).use { doc ->
-            val stripper = LineStripper()
-            val count = doc.numberOfPages
+        PdfLines(context, file).use { pdf ->
+            val count = pdf.doc.numberOfPages
             val pages = List(count) { i ->
                 onProgress(i.toFloat() / count)
-                val box = doc.getPage(i).cropBox
-                val sideways = doc.getPage(i).rotation % 180 != 0
-                val lines = try { stripper.lines(doc, i + 1) } catch (_: RuntimeException) { emptyList() }
-                PdfPage(if (sideways) box.height else box.width, if (sideways) box.width else box.height, lines)
+                pdf.page(i)
             }
-            val info = doc.documentInformation
-            return RawPdf(pages, outline(doc), info?.title.orEmpty().trim(), info?.author.orEmpty().trim())
+            // The cover is a picture too, but nobody wants to hear it.
+            val pictures = (1 until count).filter { i -> pages[i].lines.sumOf { it.text.length } < 20 && pdf.hasPicture(i) }
+            val info = pdf.doc.documentInformation
+            return RawPdf(pages, outline(pdf.doc), info?.title.orEmpty().trim(), info?.author.orEmpty().trim(), pictures)
         }
     }
 
     fun outline(context: Context, file: File): List<PdfOutlineItem> = try {
-        PDFBoxResourceLoader.init(context)
-        PDDocument.load(file, MemoryUsageSetting.setupMixed(32L * 1024 * 1024).setTempDir(context.cacheDir)).use { outline(it) }
+        PdfLines(context, file).use { outline(it.doc) }
     } catch (_: Exception) {
         emptyList()
     }
@@ -76,7 +101,7 @@ object PdfExtractor {
         emptyList()
     }
 
-    private class LineStripper : PDFTextStripper() {
+    internal class LineStripper : PDFTextStripper() {
         private val out = ArrayList<PdfLine>()
         private val glyphs = ArrayList<TextPosition?>()
 

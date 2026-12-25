@@ -17,8 +17,13 @@ internal object BibleReferences {
     private const val MORE = "(?:\\s*[–—-]\\s*(?:\\d{1,3}:)?\\d{1,3}(?![\\d:])|(?:,\\s?\\d{1,3}(?![\\d:]|\\s+\\p{Ll}))+)?"
     private const val PLACE = "\\d{1,3}:\\d{1,3}(?!\\d)$MORE"
 
-    val rule = Rule("\\b(?:(I{1,3})\\s+)?($BOOKS|(?:${short.keys.joinToString("|")})\\.?)\\s+($PLACE(?:\\s*;\\s*$PLACE)*)", Rule.has(":")) { m ->
-        val (roman, name, places) = m.destructured
+    /** Also "Ioan 3,16-18" and "Matei 5,3.8", as many Romanian books print it, but not "Luca 3,5 kg". */
+    private const val QUANTITY = "\\s*(?:%|(?:kg|g|km|m|cm|mm|l|ml|lei|euro|dolari|ani|ori|ore|milioane|miliarde|mii|la sută)\\b)"
+    private const val COMMA_PLACE = "\\d{1,3},\\d{1,3}(?!\\d|,\\d)(?:\\s*[–—-]\\s*\\d{1,3}(?![\\d,])|(?:\\.\\d{1,3}(?!\\d))+)?(?!$QUANTITY)"
+
+    val rule = Rule("\\b(?:(I{1,3})\\s+)?($BOOKS|(?:${short.keys.joinToString("|")})\\.?)\\s+($PLACE(?:\\s*;\\s*$PLACE)*|$COMMA_PLACE(?:\\s*;\\s*$COMMA_PLACE)*)", Rule.has(":,")) { m ->
+        val (roman, name, printed) = m.destructured
+        val places = if (':' in printed) printed else printed.replace(',', ':').replace('.', ',')
         val book = short[name.removeSuffix(".")] ?: name
         val number = if (roman.isEmpty()) "" else "${roman.length} "
         "$number$book " + places.split(';').joinToString("; ") { say(it.trim(), psalm = book.startsWith("Psalm")) }

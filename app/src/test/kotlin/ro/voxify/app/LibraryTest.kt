@@ -1,6 +1,8 @@
 package ro.voxify.app
 
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import androidx.room.Room
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -9,6 +11,10 @@ import java.time.LocalDate
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,12 +26,17 @@ import ro.voxify.app.data.ImportResult
 import ro.voxify.app.data.Library
 import ro.voxify.app.data.Note
 import ro.voxify.app.data.NoteKind
+import ro.voxify.app.data.PdfExtractor
+import ro.voxify.app.data.PrintedPages
 import ro.voxify.app.data.Source
+import ro.voxify.app.data.VoxifyDb
 import ro.voxify.core.Backup
 import ro.voxify.core.Lang
 import ro.voxify.core.OcrLine
 import ro.voxify.core.OcrPage
+import ro.voxify.core.PageMatch
 import ro.voxify.core.Position
+import ro.voxify.core.Sentences
 import ro.voxify.core.SkipReason
 
 @RunWith(RobolectricTestRunner::class)
@@ -148,6 +159,73 @@ class LibraryTest {
         // The pages screen may still save its last page.
         world.run { library.moveTo(id, Position(0, 2), Source.EYES, hasText = false) }
         assertEquals(book.position, world.run { world.db.books().get(id)!! }.position)
+    }
+
+    @Test fun `a corrected paragraph keeps its notes and the reading place`() {
+        val book = world.book(world.text("h.txt", "Băiatul a plecat pe drnmul lung.\n\nA doua propoziție vine imediat după ea."))
+        world.run {
+            world.library.addNote(Note(bookId = book.id, kind = NoteKind.HIGHLIGHT, chapter = 0, block = 0, start = 27, endBlock = 0, end = 31, quote = "lung", createdAt = 1))
+            world.library.moveTo(book.id, Position(0, 0, 27), Source.EYES)
+            world.library.correct(book.id, 0, 0, "Băiatul cel mic a plecat pe drumul lung.")
+        }
+        val text = world.run { world.library.open(book.id)!! }.content.chapters[0].blocks[0].text
+        val note = world.run { world.library.notes.first() }.single()
+        assertEquals("lung", text.substring(note.start, note.end))
+        assertEquals("lung.", text.substring(world.run { world.db.books().get(book.id)!! }.offset))
+    }
+
+    @Test fun `recognised pages join a printed book and nothing loses its place`() {
+        val book = world.book(pdf)
+        val old = world.run { world.library.open(book.id)!! }.content
+        val last = Position(old.chapters.lastIndex, 0)
+        val quote = old.chapters.last().blocks[0].text.take(10)
+        world.run {
+            world.library.addNote(Note(bookId = book.id, kind = NoteKind.HIGHLIGHT, chapter = last.chapter, block = 0, start = 0, endBlock = 0, end = quote.length, quote = quote, createdAt = 1))
+            world.library.moveTo(book.id, last, Source.EYES)
+        }
+        assertFalse(world.run { world.library.addPages(book.id, emptyMap()) })
+        val empty = PdfExtractor.read(context, pdf).pages.indexOfFirst { p -> p.lines.sumOf { it.text.length } > 800 }
+        val scan = OcrPage(420f, 600f, List(20) { r -> OcrLine("Rândul scanat ${"abcdefghijklmnopqrst"[r]} merge și el mai departe până la capăt.", 50f, 100f + r * 16, 350f, 113f + r * 16) })
+        assertTrue(world.run { world.library.addPages(book.id, mapOf(empty to scan)) })
+        val now = world.run { world.db.books().get(book.id)!! }
+        val open = world.run { world.library.open(book.id)!! }
+        assertTrue(open.content.chapters.flatMap { it.blocks }.any { "Rândul scanat" in it.text })
+        val note = world.run { world.library.notes.first() }.single()
+        assertEquals(quote, open.content.chapters[note.chapter].blocks[note.block].text.substring(note.start, note.end))
+        assertEquals(note.position, now.position)
+        assertEquals(open.index.total, now.totalChars)
+    }
+
+    @Test fun `spoken sentences are found on the printed page`() {
+        val book = world.book(pdf)
+        val content = world.run { world.library.open(book.id)!! }.content
+        val printed = PrintedPages(context, world.library.source(book), world.library.recognised(book.id))
+        val sentences = content.chapters.flatMap { it.blocks }.filter { it.isSpoken && it.text.length > 60 }.take(30).flatMap { b -> Sentences.split(b.text).map { b to it } }
+        val found = sentences.count { (b, s) -> world.run { PageMatch.locate(b.page!!, b.text, s.first, s.last + 1, printed::text) }.isNotEmpty() }
+        assertTrue("$found of ${sentences.size}", found >= sentences.size * 0.95)
+        world.run { printed.close() }
+    }
+
+    @Test fun `a library from the first version keeps its books`() {
+        val name = "old.db"
+        context.deleteDatabase(name)
+        val schema = Json.parseToJsonElement(File("schemas/ro.voxify.app.data.VoxifyDb/1.json").readText()).jsonObject["database"]!!.jsonObject
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name).apply { parentFile!!.mkdirs() }, null).use { db ->
+            for (entity in schema["entities"]!!.jsonArray.map { it.jsonObject }) {
+                val table = entity["tableName"]!!.jsonPrimitive.content
+                db.execSQL(entity["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table))
+                entity["indices"]?.jsonArray?.forEach { db.execSQL(it.jsonObject["createSql"]!!.jsonPrimitive.content.replace("\${TABLE_NAME}", table)) }
+            }
+            schema["setupQueries"]!!.jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
+            db.execSQL("INSERT INTO books (id, title, author, lang, format, fingerprint, hasCover, hasText, totalChars, doneChars, chapter, block, `offset`, addedAt) VALUES ('a', 'Titlu', '', 'RO', 'PDF', 'f', 0, 1, 10, 5, 0, 1, 2, 3)")
+            db.version = 1
+        }
+        val db = Room.databaseBuilder(context, VoxifyDb::class.java, name).build()
+        val book = world.run { db.books().get("a")!! }
+        assertEquals(Position(0, 1, 2), book.position)
+        assertFalse(book.favorite)
+        assertNull(book.speed)
+        db.close()
     }
 
     @Test fun `own pronunciations are heard as soon as they change`() {

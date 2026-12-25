@@ -7,6 +7,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
@@ -15,6 +16,7 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +30,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,12 +47,17 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -58,7 +68,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import java.io.File
 import kotlin.math.roundToInt
@@ -74,6 +83,11 @@ import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.PdfExtractor
+import ro.voxify.app.data.PrintedPages
+import ro.voxify.core.Found
+import ro.voxify.core.PageBox
+import ro.voxify.core.PageMatch
+import ro.voxify.core.Position
 
 private class PageCache(private val file: File) {
     private val lock = Mutex()
@@ -83,7 +97,7 @@ private class PageCache(private val file: File) {
     }
 }
 
-/** The PDF exactly as printed. */
+/** The PDF exactly as printed, with the sentence being spoken marked on it. */
 @Composable
 fun PagesReader(book: Book, open: OpenBook, place: Place, nav: NavHostController, onText: (() -> Unit)?) {
     val app = LocalContext.current.app
@@ -109,8 +123,47 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var left by remember { mutableFloatStateOf(0f) }
     var byHand by remember { mutableStateOf(false) }
-    val voiceActive = app.player.now.collectAsStateWithLifecycle().value?.takeIf { it.bookId == book.id }?.isActive == true
+    /** True while the list scrolls by itself. */
+    var moving by remember { mutableStateOf(false) }
+    val voice = voiceOn(book.id)
+    val voiceActive = voice?.isActive == true
     val voiceNow by rememberUpdatedState(voiceActive)
+    var follow by rememberSaveable { mutableStateOf(true) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var hit by remember { mutableStateOf<Found?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val printed = remember(book.id) { PrintedPages(app, app.library.source(book), app.library.recognised(book.id)) }
+    DisposableEffect(printed) { onDispose { app.scope.launch { printed.close() } } }
+    suspend fun boxesOf(at: Position, end: Int): List<PageBox> = withContext(Dispatchers.Default) {
+        val block = open.content.chapters.getOrNull(at.chapter)?.blocks?.getOrNull(at.block)
+        val first = block?.page ?: return@withContext emptyList()
+        PageMatch.locate(first, block.text, at.offset.coerceAtMost(block.text.length), end.coerceAtMost(block.text.length), printed::text)
+    }
+    val spoken by produceState(emptyList<PageBox>(), voice?.position, voiceActive, open) {
+        value = if (voice != null && voiceActive) boxesOf(voice.position, voice.segment.end) else emptyList()
+    }
+    val matched by produceState(emptyList<PageBox>(), hit, open) { value = hit?.let { boxesOf(it.at, it.end) }.orEmpty() }
+
+    /** Brings a place on a page to the upper third of the screen, unless it is in good view already. */
+    suspend fun bring(target: Int, top: Float) {
+        moving = true
+        try {
+            if (list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target.coerceIn(0, count - 1))
+            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target } ?: return
+            val screen = list.layoutInfo.viewportSize.height
+            val y = item.offset + item.size * top
+            if (y < screen * 0.12f || y > screen * 0.62f) list.animateScrollBy(y - screen * 0.3f)
+        } finally {
+            moving = false
+        }
+    }
+    LaunchedEffect(spoken, voice?.position, follow) {
+        if (voice == null || !voiceActive || !follow) return@LaunchedEffect
+        place.put(voice.position, kept = false)
+        spoken.firstOrNull()?.let { bring(it.page, it.top) }
+    }
+    LaunchedEffect(matched) { matched.firstOrNull()?.let { bring(it.page, it.top) } }
 
     fun save() = app.keep(book, place, endOf(open.content, book.hasText).takeIf { page >= count - 1 })
     fun showText() {
@@ -120,9 +173,9 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
     }
 
     LaunchedEffect(list) {
-        launch { snapshotFlow { list.isScrollInProgress }.filter { it }.collect { byHand = true } }
+        launch { snapshotFlow { list.isScrollInProgress && !moving }.filter { it }.collect { byHand = true; if (voiceNow) follow = false } }
         launch {
-            snapshotFlow { if (byHand) page else null }.filter { it != null }.debounce(700).collect { p ->
+            snapshotFlow { if (byHand && !moving) page else null }.filter { it != null }.debounce(700).collect { p ->
                 place.put(positionOf(open.content, book.hasText, p!!), kept = !voiceNow)
             }
         }
@@ -131,7 +184,9 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
     KeepScreenOn(page)
     val saveNow by rememberUpdatedState(::save)
     DisposableEffect(Unit) { onDispose { saveNow() } }
-    SystemBars(lightTop = lightApp, lightBottom = false)
+    SystemBars(lightTop = lightApp, lightBottom = voice != null && lightApp)
+    val voiceColor = Color(0xFFF2BC4B).copy(alpha = 0.6f)
+    val hitColor = Color(0xFF6FBF9B).copy(alpha = 0.6f)
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color(0xFF3A413D)).pointerInput(Unit) {
@@ -173,18 +228,49 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
         Box(Modifier.fillMaxSize().navigationBarsPadding().scrollable(pan, Orientation.Horizontal)) {
             LazyColumn(
                 Modifier.width(width).offset { IntOffset(-left.roundToInt(), 0) }, list,
-                contentPadding = PaddingValues(top = 84.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(top = 84.dp, bottom = if (book.hasText) 120.dp else 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(count) { i ->
                     val image = produceState<Bitmap?>(null, i, pixels) { value = cache.get(i, pixels) ?: value }.value
                     if (image == null) Box(Modifier.fillMaxWidth().aspectRatio(0.7f).background(Color.White))
-                    else Image(image.asImageBitmap(), "Pagina ${i + 1}", Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                    else Image(
+                        image.asImageBitmap(), "Pagina ${i + 1}",
+                        Modifier.fillMaxWidth().drawWithContent {
+                            drawContent()
+                            // Like a highlighter pen: the letters stay dark under the colour.
+                            fun mark(box: PageBox, color: Color) = drawRect(
+                                color, Offset(box.left * size.width, box.top * size.height), Size((box.right - box.left) * size.width, (box.bottom - box.top) * size.height), blendMode = BlendMode.Multiply,
+                            )
+                            matched.forEach { if (it.page == i) mark(it, hitColor) }
+                            spoken.forEach { if (it.page == i) mark(it, voiceColor) }
+                        },
+                        contentScale = ContentScale.FillWidth,
+                    )
                 }
             }
         }
         ReaderBar(nav) {
             Text("Pagina ${page + 1} din $count", Modifier.weight(1f).padding(vertical = 14.dp), style = MaterialTheme.typography.titleSmall)
+            if (book.hasText) IconButton({ searching = true }) { Icon(Icons.Rounded.Search, "Caută în carte") }
             onText?.let { IconButton({ showText() }) { Icon(Icons.AutoMirrored.Rounded.Article, "Vezi ca text") } }
         }
+        if (book.hasText) Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (voiceActive && !follow) Button(
+                { follow = true }, Modifier.padding(bottom = 10.dp), colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary),
+            ) { Text("Revino la voce") }
+            if (voice != null) ReaderPlayer(book.id, { nav.navigate("player") { launchSingleTop = true } }) { save(); follow = true; app.player.toggle() }
+            else ListenButton {
+                follow = true
+                val here = place.position
+                app.player.play(book, if (pageOf(open.content, true, here) == page) here else positionOf(open.content, true, page))
+            }
+        }
+    }
+    if (searching) SearchSheet(open, { searching = false }) { found ->
+        searching = false
+        follow = false
+        hit = found
+        place.jump(found.at, remember = !voiceNow)
+        scope.launch { bring(pageOf(open.content, true, found.at).coerceIn(0, count - 1), 0f) }
     }
 }

@@ -16,10 +16,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -31,7 +34,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Spellcheck
 import androidx.compose.material.icons.rounded.VoiceOverOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -40,32 +46,49 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ro.voxify.app.app
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Paper
 import ro.voxify.app.data.ReaderFont
 import ro.voxify.app.data.Settings
+import ro.voxify.core.BookSearch
+import ro.voxify.core.Found
 
 /** The bar at the top of the text and of the original pages. */
 @Composable
@@ -89,7 +112,7 @@ fun ReaderWait(nav: NavHostController, problem: String?, action: @Composable () 
     }
 }
 
-class SelectionActions(val onClose: () -> Unit, val onColor: (Int) -> Unit, val onNote: () -> Unit, val onCopy: () -> Unit, val onListen: () -> Unit, val onSilence: () -> Unit)
+class SelectionActions(val onClose: () -> Unit, val onColor: (Int) -> Unit, val onNote: () -> Unit, val onCorrect: (() -> Unit)?, val onCopy: () -> Unit, val onListen: () -> Unit, val onSilence: () -> Unit)
 
 @Composable
 fun SelectionBar(silenced: Boolean, actions: SelectionActions) =
@@ -99,6 +122,7 @@ fun SelectionBar(silenced: Boolean, actions: SelectionActions) =
                 listOf("galben", "verde", "roșu").forEachIndexed { i, name -> ColorButton(i, "Subliniază cu $name") { actions.onColor(i) } }
                 Spacer(Modifier.weight(1f))
                 IconButton(actions.onNote) { Icon(Icons.Rounded.EditNote, "Scrie o notiță") }
+                actions.onCorrect?.let { IconButton(it) { Icon(Icons.Rounded.Spellcheck, "Corectează textul") } }
                 IconButton(actions.onCopy) { Icon(Icons.Rounded.ContentCopy, "Copiază") }
                 IconButton(actions.onClose) { Icon(Icons.Rounded.Close, "Închide selecția") }
             }
@@ -123,6 +147,65 @@ fun ChapterSheet(open: OpenBook, current: Int, onClose: () -> Unit, onPick: (Int
             Row(Modifier.fillMaxWidth().clickable { onPick(i) }.padding(horizontal = 24.dp, vertical = 14.dp)) {
                 Text(c.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (i == current) FontWeight.Bold else null, color = if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 Text(open.index.chapterLength(i).let { if (it == 0L) "sărit" else duration(minutesOf(it)) }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Mostly for scanned books, where a letter is sometimes taken for another. */
+@Composable
+fun CorrectionDialog(text: String, onClose: () -> Unit, onSave: (String) -> Unit) {
+    var corrected by rememberSaveable(text) { mutableStateOf(text) }
+    AlertDialog(
+        onClose, title = { Text("Corectează textul") },
+        text = { OutlinedTextField(corrected, { corrected = it }, Modifier.fillMaxWidth().heightIn(max = 360.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Literata)) },
+        confirmButton = { TextButton({ onSave(corrected) }, enabled = corrected.isNotBlank() && corrected.trim() != text) { Text("Salvează") } },
+        dismissButton = { TextButton(onClose) { Text("Renunță") } },
+    )
+}
+
+@Composable
+fun SearchSheet(open: OpenBook, onClose: () -> Unit, onPick: (Found) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    // Null while searching, so that "nothing found" is not shown too early.
+    val results by produceState<List<Found>?>(emptyList(), open, query) {
+        value = null
+        delay(250)
+        value = withContext(Dispatchers.Default) { BookSearch.find(open.content, query) }
+    }
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        Column(Modifier.fillMaxSize()) {
+            OutlinedTextField(
+                query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).focusRequester(focus), singleLine = true, shape = MaterialTheme.shapes.medium,
+                placeholder = { Text("Caută în carte") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Șterge căutarea") } },
+            )
+            val list = results
+            Text(
+                when {
+                    query.trim().length < 2 -> "Scrie cel puțin două litere. Diacriticele nu contează."
+                    list == null -> "Caut…"
+                    list.isEmpty() -> "Nu am găsit „${query.trim()}”."
+                    list.size == BookSearch.LIMIT -> "Primele ${BookSearch.LIMIT} de rezultate"
+                    else -> count(list.size.toLong(), "rezultat", "rezultate")
+                },
+                Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LazyColumn(Modifier.weight(1f).imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(list.orEmpty()) { hit ->
+                    Column(Modifier.fillMaxWidth().clickable { onPick(hit) }.padding(horizontal = 24.dp, vertical = 12.dp)) {
+                        Text(open.content.chapters[hit.at.chapter].title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            buildAnnotatedString {
+                                append(hit.snippet)
+                                addStyle(SpanStyle(fontWeight = FontWeight.Bold, background = MaterialTheme.colorScheme.tertiaryContainer, color = MaterialTheme.colorScheme.onTertiaryContainer), hit.hit.first, hit.hit.last + 1)
+                            },
+                            Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge.copy(fontFamily = Literata),
+                        )
+                    }
+                }
             }
         }
     }

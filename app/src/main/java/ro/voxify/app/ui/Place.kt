@@ -18,6 +18,7 @@ import ro.voxify.app.data.Source
 import ro.voxify.app.player.NowPlaying
 import ro.voxify.core.BookContent
 import ro.voxify.core.Position
+import ro.voxify.core.Relocation
 
 /**
  * The one place in the book that the text, the original pages and the voice share while the reader is open.
@@ -55,6 +56,12 @@ class Place(position: Position, kept: Boolean = true, back: Position? = null, pr
     fun turn(to: Position, kept: Boolean) {
         back = null
         put(to, kept)
+    }
+
+    /** The book was built anew with more text; the same words may now have another number. */
+    fun relocate(places: Relocation) {
+        position = places.near(position)
+        back = back?.let(places::near)
     }
 
     fun handToVoice() { kept = false }

@@ -96,6 +96,10 @@ class SpeechTextTest {
         assertEquals("Psalmul 119, versetul 105", ro("Psalmul 119:105"))
         assertEquals("În Ioan capitolul 3, versetul 16, 5 oameni", ro("În Ioan 3:16, 5 oameni"))
         assertEquals("Trenul de la două și 30", ro("Trenul de la 2:30"))
+        assertEquals("Ioan capitolul 3, versetul 16.", ro("Ioan 3,16."))
+        assertEquals("Romani capitolul 8, versetele 28 până la 30; capitolul 9, versetul 1", ro("Romani 8,28-30; 9,1"))
+        assertEquals("Matei capitolul 5, versetele 3, 8, 11", ro("Matei 5,3.8.11"))
+        assertEquals("Luca 3 virgulă 5 kilograme", ro("Luca 3,5 kg"))
         assertEquals(1, Sentences.split("Vezi și Rom. 8:28 pentru asta.").size)
     }
 

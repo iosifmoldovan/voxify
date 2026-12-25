@@ -48,6 +48,8 @@ import ro.voxify.core.PdfOutlineItem
 import ro.voxify.core.Position
 import ro.voxify.core.ProtectedBookException
 import ro.voxify.core.ReadingPlan
+import ro.voxify.core.Relocation
+import ro.voxify.core.TextEdit
 import ro.voxify.core.TxtParser
 import ro.voxify.core.UnreadableBookException
 
@@ -110,6 +112,13 @@ class Library(
     fun dir(id: String) = File(root, id)
     fun source(book: Book) = File(dir(book.id), "source")
     fun cover(book: Book) = File(dir(book.id), "cover.jpg").takeIf { book.hasCover }
+    /** Text recognised on pictures of pages, one file for each page. */
+    fun recognised(id: String) = File(dir(id), "ocr")
+    private fun pictures(id: String) = File(dir(id), "pictures.txt")
+    /** The pages of [book] whose text is still to be recognised. */
+    fun toRecognise(book: Book, pageCount: Int): List<Int> =
+        if (!book.hasText) (0 until pageCount).toList()
+        else pictures(book.id).takeIf { it.exists() }?.readText()?.split(',')?.mapNotNull { it.toIntOrNull() }.orEmpty().filter { it < pageCount }
     fun image(id: String, name: String) = File(dir(id), "images/$name")
 
     suspend fun open(id: String): OpenBook? = loadLock.withLock {
@@ -186,7 +195,7 @@ class Library(
             }
         }
         _import.value = null
-        if (result is ImportResult.Done && db.books().get(result.bookId)?.hasText == false) onScanned(result.bookId)
+        if (result is ImportResult.Done && db.books().get(result.bookId)?.let { !it.hasText || it.picturePages > 0 } == true) onScanned(result.bookId)
         results.send(result)
     }
 
@@ -205,6 +214,7 @@ class Library(
         val fallback = name.substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { "Carte fără titlu" }
         val format = detect(file, name)
         var hasText = true
+        var picturePages = 0
         val parsed = when (format) {
             BookFormat.EPUB -> EpubParser(file) { image, bytes ->
                 File(dir, "images").mkdirs()
@@ -217,6 +227,10 @@ class Library(
                 val raw = PdfExtractor.read(context, file) { _import.value = ImportProgress(name, it) }
                 val cleaner = PdfCleaner(raw.pages, raw.outline)
                 hasText = cleaner.hasText
+                if (hasText && raw.pictures.isNotEmpty()) {
+                    picturePages = raw.pictures.size
+                    pictures(id).writeText(raw.pictures.joinToString(","))
+                }
                 val lang = Language.detect(cleaner.sample)
                 val chapters = if (hasText) cleaner.clean(lang)
                 else listOf(Chapter("Pagini", raw.pages.indices.map { Block(BlockKind.IMAGE, "", page = it) }))
@@ -234,7 +248,7 @@ class Library(
         val total = if (hasText) BookIndex(content).total else content.chapters[0].blocks.size * ReadingPlan.CHARS_PER_PAGE
         return Book(
             id = id, title = content.title, author = content.author, lang = content.lang, format = format, fingerprint = fingerprint,
-            hasCover = picture != null, hasText = hasText, totalChars = total, addedAt = System.currentTimeMillis(),
+            hasCover = picture != null, hasText = hasText, totalChars = total, addedAt = System.currentTimeMillis(), picturePages = picturePages,
         )
     }
 
@@ -341,6 +355,69 @@ class Library(
             db.books().gainText(id, content.lang, index.total, index.charsBefore(at), at.chapter, at.block)
         }
         true
+    }
+
+    /**
+     * Builds a printed PDF again with the text recognised on its [scanned] pages. The reading place, notes and corrections
+     * of what the voice reads stay on their words. False when the pictures held no text worth reading.
+     */
+    suspend fun addPages(id: String, scanned: Map<Int, OcrPage>): Boolean = editLock.withLock {
+        val book = db.books().get(id) ?: return@withLock false
+        val old = open(id)?.content ?: return@withLock false
+        val raw = withContext(Dispatchers.IO) { PdfExtractor.read(context, source(book)) }
+        val pages = withContext(Dispatchers.Default) { OcrPages.merge(raw.pages, scanned) }
+        if (pages === raw.pages) {
+            db.books().picturesRead(id)
+            return@withLock false
+        }
+        val (content, places) = withContext(Dispatchers.Default) {
+            val built = PdfCleaner(pages, raw.outline).clean(old.lang).map { c -> c.copy(blocks = c.blocks.toMutableList()) }
+            val places = Relocation(old, old.copy(chapters = built))
+            old.chapters.forEachIndexed { c, chapter ->
+                chapter.blocks.forEachIndexed { b, block ->
+                    if (block.readAloud != null) places.exact(Position(c, b))?.let { p ->
+                        (built[p.chapter].blocks as MutableList<Block>).let { it[p.block] = it[p.block].copy(readAloud = block.readAloud) }
+                    }
+                }
+            }
+            old.copy(chapters = built) to places
+        }
+        for (note in db.notes().of(id).first()) {
+            val from = places.exact(note.position)
+            val to = places.exact(Position(note.chapter, note.endBlock, note.end))
+            db.notes().update(
+                if (from != null && to != null && from.chapter == to.chapter && from <= to) note.copy(chapter = from.chapter, block = from.block, start = from.offset, endBlock = to.block, end = to.offset)
+                else places.near(note.position).let { note.copy(chapter = it.chapter, block = it.block, start = it.offset, endBlock = it.block, end = it.offset) },
+            )
+        }
+        store(id, content)
+        moveLock.withLock {
+            val now = db.books().get(id) ?: return@withLock
+            val index = BookIndex(content)
+            val at = places.near(now.position)
+            db.books().rebuilt(id, index.total, index.charsBefore(at), at.chapter, at.block, at.offset)
+        }
+        true
+    }
+
+    /** Replaces the text of one paragraph; highlights and the reading place stay on their words. */
+    suspend fun correct(id: String, chapter: Int, block: Int, text: String) = editLock.withLock {
+        val clean = text.trim()
+        val current = open(id)?.content ?: return@withLock
+        val old = current.chapters.getOrNull(chapter)?.blocks?.getOrNull(block)?.text ?: return@withLock
+        if (clean.isEmpty() || clean == old) return@withLock
+        val edit = TextEdit(old, clean)
+        for (note in db.notes().of(id).first()) {
+            if (note.chapter != chapter || block !in setOf(note.block, note.endBlock)) continue
+            db.notes().update(
+                note.copy(start = if (note.block == block) edit.moved(note.start) else note.start, end = if (note.endBlock == block) edit.moved(note.end) else note.end),
+            )
+        }
+        moveLock.withLock { db.books().get(id)?.let { if (it.chapter == chapter && it.block == block) db.books().shift(id, edit.moved(it.offset)) } }
+        store(
+            id,
+            current.copy(chapters = current.chapters.mapIndexed { c, ch -> if (c != chapter) ch else ch.copy(blocks = ch.blocks.mapIndexed { b, bl -> if (b == block) bl.copy(text = clean) else bl }) }),
+        )
     }
 
     private fun firstOn(content: BookContent, page: Int): Position {

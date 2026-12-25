@@ -25,28 +25,28 @@ import ro.voxify.core.OcrPage
 data class ScanStatus(val running: Boolean, val done: Int, val pages: Int, val failed: Boolean, val empty: Boolean)
 
 /**
- * Recognises the text of a scanned book. Android stops a job after ten minutes, so every page is kept as soon as it
+ * Recognises the text of a scanned book, or of the pages that are only pictures in a printed one. Android stops a job after ten minutes, so every page is kept as soon as it
  * is read, and the next run goes on from there.
  */
 class TextScan(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext.app
         val book = app.db.books().get(inputData.getString(BOOK)!!) ?: return@withContext Result.success()
-        if (book.hasText) return@withContext Result.success()
+        if (book.hasText && book.picturePages == 0) return@withContext Result.success()
         val source = app.library.source(book)
-        val folder = File(app.library.dir(book.id), "ocr").apply { mkdir() }
+        val folder = app.library.recognised(book.id).apply { mkdir() }
         try {
-            val count = PdfExtractor.pageCount(source)
+            val wanted = app.library.toRecognise(book, PdfExtractor.pageCount(source))
             val reader = PageReader()
-            val pages = List(count) { i ->
+            val pages = wanted.mapIndexed { n, i ->
                 val saved = File(folder, "$i.json")
                 val page = if (saved.exists()) Json.decodeFromString(OcrPage.serializer(), saved.readText())
                 else read(reader, source, i).also { keep(saved, it) }
-                setProgress(workDataOf(DONE to i + 1, PAGES to count))
+                setProgress(workDataOf(DONE to n + 1, PAGES to wanted.size))
                 page
             }
-            val found = app.library.addText(book.id, pages, PdfExtractor.outline(applicationContext, source))
-            if (found) folder.deleteRecursively()
+            val found = if (book.hasText) app.library.addPages(book.id, wanted.zip(pages).toMap())
+            else app.library.addText(book.id, pages, PdfExtractor.outline(applicationContext, source))
             Result.success(workDataOf(EMPTY to !found))
         } catch (e: CancellationException) {
             throw e

@@ -1,7 +1,7 @@
 name: Build
 on:
   push:
-    branches: [main]
+    branches: [main, "work/**"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -19,6 +19,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test and build
         run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug --stacktrace
+      # Room checks later migrations against this file, so it has to be kept in the repository.
+      - name: Show new database schemas
+        run: git status --porcelain app/schemas | cut -c4- | xargs -r -I{} find {} -name '*.json' -exec sh -c 'echo "SCHEMA $1 $(gzip -c "$1" | base64 -w0)"' _ {} \;
       - uses: actions/upload-artifact@v4
         if: always()
         with:

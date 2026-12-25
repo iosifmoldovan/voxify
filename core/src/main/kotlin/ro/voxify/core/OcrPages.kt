@@ -15,12 +15,28 @@ data class OcrPage(val width: Float, val height: Float, val lines: List<OcrLine>
 
 /** Turns recognised lines into the lines a printed PDF would have given, so that [PdfCleaner] can work on both. */
 object OcrPages {
-    fun toPdf(pages: List<OcrPage>): List<PdfPage> {
+    /** [type] is the size of ordinary letters in the rest of the book, when the pages are part of a printed one. */
+    fun toPdf(pages: List<OcrPage>, type: Float? = null): List<PdfPage> {
         val body = bodyHeight(pages.flatMap { it.lines })
+        val scale = if (type == null) 1f else type / body
         return pages.map { page ->
             val lines = page.lines.filter { line -> line.text.any { it.isLetterOrDigit() } || isSceneBreak(line.text) }
-            PdfPage(page.width, page.height, columns(lines, page.width, body).flatMap { rows(it, body) })
+            PdfPage(page.width, page.height, columns(lines, page.width, body).flatMap { rows(it, body) }.map { if (scale == 1f) it else it.copy(size = it.size * scale) })
         }
+    }
+
+    /**
+     * Puts the recognised [scanned] pages in the place of those without text. A page with only a few words on it is a picture
+     * with a caption or a stamp, not a page of the book.
+     */
+    fun merge(printed: List<PdfPage>, scanned: Map<Int, OcrPage>): List<PdfPage> {
+        val useful = scanned.filterValues { page -> page.lines.sumOf { it.text.length } >= 150 }
+        if (useful.isEmpty()) return printed
+        val sizes = HashMap<Float, Int>()
+        printed.forEach { page -> page.lines.forEach { sizes.merge(it.size, it.text.length, Int::plus) } }
+        val order = useful.keys.sorted()
+        val read = order.zip(toPdf(order.map(useful::getValue), sizes.maxByOrNull { it.value }?.key)).toMap()
+        return printed.mapIndexed { i, page -> read[i] ?: page }
     }
 
     private fun bodyHeight(lines: List<OcrLine>): Float {

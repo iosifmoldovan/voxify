@@ -1,5 +1,7 @@
 package ro.voxify.app.data
 
+import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -42,6 +44,11 @@ data class Book(
     val finishedAt: Long? = null,
     val goalDeadline: Long? = null,
     val goalMinutes: Int? = null,
+    /** Pages of a printed PDF that are pictures and whose text is still to be recognised. */
+    @ColumnInfo(defaultValue = "0") val picturePages: Int = 0,
+    @ColumnInfo(defaultValue = "0") val favorite: Boolean = false,
+    /** Null for the usual speed. */
+    val speed: Float? = null,
 ) {
     val position get() = Position(chapter, block, offset)
     val progress: Float get() = if (totalChars == 0L) 0f else (doneChars.toFloat() / totalChars).coerceIn(0f, 1f)
@@ -74,6 +81,19 @@ data class Note(
     val position get() = Position(chapter, block, start)
 }
 
+@Entity(tableName = "collections")
+data class Collection(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String)
+
+@Entity(
+    tableName = "collection_books", primaryKeys = ["collectionId", "bookId"],
+    foreignKeys = [
+        ForeignKey(Collection::class, ["id"], ["collectionId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Book::class, ["id"], ["bookId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("bookId")],
+)
+data class CollectionBook(val collectionId: Long, val bookId: String)
+
 /** Reading done on one day; kept when a book is deleted so that the streak survives. */
 @Entity(tableName = "days", primaryKeys = ["day", "bookId"])
 data class DayLog(val day: Long, val bookId: String, val readChars: Long = 0, val heardChars: Long = 0) {
@@ -94,6 +114,12 @@ interface BookDao {
     @Query("UPDATE books SET totalChars = :total, doneChars = :done WHERE id = :id") suspend fun resize(id: String, total: Long, done: Long)
     @Query("UPDATE books SET hasText = 1, lang = :lang, totalChars = :total, doneChars = :done, chapter = :chapter, block = :block, `offset` = 0 WHERE id = :id")
     suspend fun gainText(id: String, lang: Lang, total: Long, done: Long, chapter: Int, block: Int)
+    @Query("UPDATE books SET picturePages = 0, totalChars = :total, doneChars = :done, chapter = :chapter, block = :block, `offset` = :offset WHERE id = :id")
+    suspend fun rebuilt(id: String, total: Long, done: Long, chapter: Int, block: Int, offset: Int)
+    @Query("UPDATE books SET picturePages = 0 WHERE id = :id") suspend fun picturesRead(id: String)
+    @Query("UPDATE books SET `offset` = :offset WHERE id = :id") suspend fun shift(id: String, offset: Int)
+    @Query("UPDATE books SET favorite = :favorite WHERE id = :id") suspend fun setFavorite(id: String, favorite: Boolean)
+    @Query("UPDATE books SET speed = :speed WHERE id = :id") suspend fun setSpeed(id: String, speed: Float?)
     @Query("UPDATE books SET finishedAt = :at WHERE id = :id") suspend fun finish(id: String, at: Long?)
     @Query("UPDATE books SET title = :title, author = :author, lang = :lang WHERE id = :id") suspend fun describe(id: String, title: String, author: String, lang: Lang)
     @Query("UPDATE books SET goalDeadline = :deadline, goalMinutes = :minutes WHERE id = :id") suspend fun setGoal(id: String, deadline: Long?, minutes: Int?)
@@ -106,6 +132,17 @@ interface NoteDao {
     @Insert suspend fun insert(note: Note): Long
     @Update suspend fun update(note: Note)
     @Delete suspend fun delete(note: Note)
+}
+
+@Dao
+interface CollectionDao {
+    @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE") fun all(): Flow<List<Collection>>
+    @Query("SELECT * FROM collection_books") fun books(): Flow<List<CollectionBook>>
+    @Insert suspend fun insert(collection: Collection): Long
+    @Update suspend fun update(collection: Collection)
+    @Delete suspend fun delete(collection: Collection)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun add(book: CollectionBook)
+    @Delete suspend fun remove(book: CollectionBook)
 }
 
 @Dao
@@ -126,9 +163,13 @@ interface DayDao {
     }
 }
 
-@Database(entities = [Book::class, Note::class, DayLog::class], version = 1)
+@Database(
+    entities = [Book::class, Note::class, DayLog::class, Collection::class, CollectionBook::class], version = 2,
+    autoMigrations = [AutoMigration(1, 2)],
+)
 abstract class VoxifyDb : RoomDatabase() {
     abstract fun books(): BookDao
     abstract fun notes(): NoteDao
     abstract fun days(): DayDao
+    abstract fun collections(): CollectionDao
 }

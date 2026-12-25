@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -111,6 +112,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
     var deleting by rememberSaveable { mutableStateOf(false) }
     var downloading by rememberSaveable { mutableStateOf(false) }
     var planning by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     fun listen(at: Position = book.position) { app.player.play(book, at); nav.navigate("player") { launchSingleTop = true } }
 
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
@@ -150,6 +152,12 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
                 Column {
                     LinkRow(Icons.AutoMirrored.Rounded.EventNote, "Plan de citit", goalText(book.goal)) { planning = true }
                     if (book.hasText) {
+                        if (book.picturePages > 0) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            ScanRow(id, book.picturePages)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        LinkRow(Icons.Rounded.Search, "Caută în carte", "Un cuvânt, un nume sau o frază") { searching = true }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         DownloadRow(book, open, settings) { downloading = true }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -158,7 +166,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
                         LinkRow(Icons.Rounded.GraphicEq, "Compară vocile", "Pe un pasaj din această carte") { nav.navigate("voices?book=$id") { launchSingleTop = true } }
                     } else {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        ScanRow(id)
+                        ScanRow(id, 0)
                     }
                 }
             }
@@ -175,6 +183,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
         }
     }
 
+    if (searching && open != null) SearchSheet(open, { searching = false }) { searching = false; nav.reader(id, it.at) }
     if (planning) GoalDialog(book) { planning = false }
     if (editing) EditDialog(book, { editing = false }) { t, a, l -> editing = false; scope.launch { app.library.describe(book, t, a, l) } }
     if (downloading && open != null) DownloadDialog(book, open, settings) { downloading = false }
@@ -199,12 +208,12 @@ private fun LinkRow(icon: ImageVector, title: String, text: String, onClick: () 
 
 /** A scanned book becomes one to listen to once its text is recognised. */
 @Composable
-private fun ScanRow(id: String) {
+private fun ScanRow(id: String, pictures: Int) {
     val app = LocalContext.current.app
     val status by remember(id) { TextScan.status(app, id) }.collectAsStateWithLifecycle(null)
     val s = status
     val text = when {
-        s == null -> "Ca să o poți și asculta"
+        s == null -> if (pictures > 0) "${count(pictures.toLong(), "pagină este scanată", "pagini sunt scanate")} și vocea le-ar sări" else "Ca să o poți și asculta"
         s.running -> if (s.pages > 0) "Pagina ${s.done} din ${s.pages}. Poți închide aplicația." else "Începe în curând"
         s.empty -> "Nu am găsit destul text pe pagini"
         s.failed -> "Nu a mers. Atinge ca să încerci din nou."

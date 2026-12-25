@@ -1,0 +1,97 @@
+# The Xcode project is made from this file with XcodeGen: cd apple/ios && xcodegen
+name: Voxify
+options:
+  bundleIdPrefix: ro.voxify
+  deploymentTarget: { iOS: "16.0" }
+  developmentLanguage: ro
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    # Lets the iPad app run on Macs with an Apple processor.
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "YES"
+    SUPPORTS_MACCATALYST: "NO"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    ARCHS: arm64
+targets:
+  Voxify:
+    type: application
+    platform: iOS
+    sources:
+      - Voxify
+      # The fonts of the Android app.
+      - path: ../../app/src/main/res/font
+        buildPhase: resources
+        type: group
+    preBuildScripts:
+      - name: Build the shared code
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "YES" = "$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED" ]; then exit 0; fi
+          cd "$SRCROOT/../.." && ./gradlew :apple:app:embedAndSignAppleFrameworkForXcode
+    dependencies:
+      - target: Share
+      - sdk: libsqlite3.tbd
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ro.voxify.app
+        CODE_SIGN_ENTITLEMENTS: Voxify/Voxify.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS: "$(inherited) -framework VoxifyKit"
+    info:
+      path: Voxify/Info.plist
+      properties:
+        CFBundleDisplayName: Voxify
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [ro, en]
+        CADisableMinimumFrameDurationOnPhone: true
+        UILaunchScreen: { UIColorName: "" }
+        UIRequiresFullScreen: false
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIBackgroundModes: [audio]
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: Voxify records the notes you speak.
+        NSSpeechRecognitionUsageDescription: Voxify writes down the notes you speak.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf, org.idpf.epub-container, org.openxmlformats.wordprocessingml.document, public.plain-text, public.mp3, public.mpeg-4-audio, com.apple.m4a-audio, com.apple.protected-mpeg-4-audio-b]
+    entitlements:
+      path: Voxify/Voxify.entitlements
+      properties:
+        com.apple.security.application-groups: [group.ro.voxify.app]
+  Share:
+    type: app-extension
+    platform: iOS
+    sources: [Share]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ro.voxify.app.share
+        CODE_SIGN_ENTITLEMENTS: Share/Share.entitlements
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Voxify
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: { NSExtensionActivationSupportsWebURLWithMaxCount: 1, NSExtensionActivationSupportsText: true }
+    entitlements:
+      path: Share/Share.entitlements
+      properties:
+        com.apple.security.application-groups: [group.ro.voxify.app]
+schemes:
+  Voxify:
+    build: { targets: { Voxify: all } }
+    run: { config: Debug }
+    archive: { config: Release }

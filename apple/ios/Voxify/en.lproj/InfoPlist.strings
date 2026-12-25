@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Voxify records the notes you speak.";
+"NSSpeechRecognitionUsageDescription" = "Voxify writes down the notes you speak.";

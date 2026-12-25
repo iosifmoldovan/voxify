@@ -9,3 +9,7 @@ signing.properties
 .idea/
 *.iml
 .DS_Store
+# Made by XcodeGen
+apple/ios/*.xcodeproj
+apple/ios/**/Info.plist
+apple/ios/**/*.entitlements

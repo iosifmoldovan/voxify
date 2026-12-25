@@ -25,6 +25,41 @@ jobs:
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
-      - name: Compile and test
-        timeout-minutes: 25
-        run: ./gradlew :apple:core:linuxX64Test :apple:core:compileKotlinIosArm64 --continue
+          restore-keys: konan-${{ runner.os }}-
+      - name: Compile for Apple
+        run: ./gradlew :apple:app:compileKotlinIosArm64
+      - name: Test the core
+        if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[compile]') }}
+        timeout-minutes: 20
+        run: ./gradlew :apple:core:linuxX64Test
+
+  # A Mac puts the app together and opens it in the simulator. Only when a commit asks for it, because Macs are dear.
+  app:
+    needs: check
+    if: contains(github.event.head_commit.message, '[mac]')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      - name: Make the project
+        run: brew install xcodegen && cd apple/ios && xcodegen
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project apple/ios/Voxify.xcodeproj -scheme Voxify -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath out CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -vE '^\s*(cd|export|/bin|builtin)' | tail -400
+      - name: Open it on an iPad
+        run: apple/ios/look.sh out/Build/Products/Debug-iphonesimulator/Voxify.app
+      - name: Show the screens
+        if: always()
+        run: for f in shots/*.jpg; do [ -e "$f" ] && base64 -b 6000 -i "$f" | sed "s|^|SCREEN $(basename "$f") |"; done; true

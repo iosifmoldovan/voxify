@@ -41,7 +41,8 @@ open class Context {
                 val text = intent.extras[Intent.EXTRA_TEXT] ?: throw ActivityNotFoundException()
                 Screen.show(UIActivityViewController(listOf(text), null))
             }
-            else -> UIApplication.sharedApplication.openURL(NSURL(string = UIApplicationOpenSettingsURLString), emptyMap<Any?, Any>(), null)
+            // The voices have no page that an app may open; the reader is told where they are.
+            else -> if ("TTS" in intent.action) throw ActivityNotFoundException() else UIApplication.sharedApplication.openURL(NSURL(string = UIApplicationOpenSettingsURLString), emptyMap<Any?, Any>(), null)
         }
     }
 }

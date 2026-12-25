@@ -31,7 +31,7 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIBackgroundTaskInvalid
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionSound
-import platform.UserNotifications.UNAuthorizationStatusAuthorized
+import platform.UserNotifications.UNAuthorizationStatusDenied
 import platform.UserNotifications.UNCalendarNotificationTrigger
 import platform.UserNotifications.UNMutableNotificationContent
 import platform.UserNotifications.UNNotificationRequest
@@ -173,11 +173,11 @@ object Reminder {
         private set
     private val center get() = UNUserNotificationCenter.currentNotificationCenter()
 
-    fun ask() = center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound) { yes, _ -> allowed = yes }
-    fun look() = center.getNotificationSettingsWithCompletionHandler { s -> allowed = s?.authorizationStatus == UNAuthorizationStatusAuthorized }
+    private fun ask() = center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound) { yes, _ -> allowed = yes }
+    fun look() = center.getNotificationSettingsWithCompletionHandler { s -> allowed = s?.authorizationStatus != UNAuthorizationStatusDenied }
 
     @Suppress("UNUSED_PARAMETER")
-    fun schedule(context: Context, minuteOfDay: Int?) { context.app.scope.launch { set(context, minuteOfDay) } }
+    fun schedule(context: Context, minuteOfDay: Int?) { if (minuteOfDay != null) ask(); context.app.scope.launch { set(context, minuteOfDay) } }
     suspend fun refresh(context: Context) = set(context, context.app.settings.now().reminderAt)
 
     private suspend fun set(context: Context, minute: Int?) {

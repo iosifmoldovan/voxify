@@ -59,7 +59,7 @@ object Voxify {
         val view = remember { View(app) }
         BoxWithConstraints {
             CompositionLocalProvider(LocalContext provides app, LocalView provides view, LocalConfiguration provides Configuration(maxWidth.value.toInt(), maxHeight.value.toInt())) {
-                settings?.let { VoxifyRoot(it, openPlayer) { Reminder.ask() } }
+                settings?.let { VoxifyRoot(it, openPlayer) {} }
             }
         }
     }.also { Screen.controller = it }

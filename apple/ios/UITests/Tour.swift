@@ -42,47 +42,38 @@ final class Tour: XCTestCase {
 
     func testA_Screens() {
         start(books: env["BOOKS"])
-        pause(8)
+        pause(10)
         snap("01-home"); labels("home")
-        tap("tab-library"); snap("02-library")
-        tap("tab-notes"); tap("Caiete"); tap("Foaie nouă"); pause(1)
-        at(0.3, 0.35).press(forDuration: 0.02, thenDragTo: at(0.6, 0.5))
-        tap("Foaia și trimiterea"); snap("05-sheet-menu"); labels("sheet menu"); at(0.5, 0.05).tap(); tap("Înapoi")
-        tap("tab-home"); tap("Setări"); at(0.5, 0.8).press(forDuration: 0.02, thenDragTo: at(0.5, 0.05)); snap("08-settings-more")
-        at(0.5, 0.8).press(forDuration: 0.02, thenDragTo: at(0.5, 0.05)); snap("08b-settings-end"); tap("Înapoi")
+        tap("tab-library"); snap("02-library"); labels("library")
+        tap("tab-plan"); app.switches.firstMatch.tap(); pause(1); snap("03-reminder"); tap("Salvează", wait: 2)
+        tap("tab-home"); tap("Setări"); at(0.5, 0.8).press(forDuration: 0.02, thenDragTo: at(0.5, 0.05)); at(0.5, 0.8).press(forDuration: 0.02, thenDragTo: at(0.5, 0.05)); snap("08-settings-end")
+        tap("Descarcă voci"); snap("08b-voices")
     }
 
-    func testB_Read() {
+    func testB_Sheet() {
         start()
-        tap("tab-library"); tap("Povestea casei"); tap("Citește"); pause(1); tap("Capitolul 1"); pause(2); snap("10-reader"); labels("reader")
-        at(0.4, 0.4).press(forDuration: 1.0); pause(1); snap("12-selection"); labels("selection")
-        tap("Scrie o notiță", wait: 2); snap("12b-note"); at(0.5, 0.05).tap(); pause(1)
-        at(0.95, 0.5).tap(); pause(1); snap("13-next")
-        at(0.5, 0.5).tap(); pause(1); tap("Aspectul textului"); snap("14-look")
+        tap("tab-notes"); tap("Caiete"); tap("Foaie nouă"); pause(1)
+        at(0.3, 0.35).press(forDuration: 0.02, thenDragTo: at(0.6, 0.5))
+        tap("Foaia și trimiterea"); tap("Linii"); tap("Trimite caietul ca PDF"); pause(4); snap("05-share"); labels("share")
     }
 
     func testC_Listen() {
         start()
-        tap("tab-library"); tap("Povestea casei"); tap("Ascultă"); pause(12); snap("20-player"); labels("player")
-        tap("Mod mașină"); snap("21-car"); tap("Ieși din modul mașină")
-        tap("Capitole"); snap("22-chapters"); at(0.5, 0.05).tap()
-        pause(15); snap("23-later")
-        XCUIDevice.shared.press(.home); pause(3); app.activate(); pause(2); snap("24-back")
+        tap("tab-library"); tap("Povestea casei"); tap("Ascultă"); pause(8); snap("20-player")
+        tap("Citește"); pause(3); snap("21-follow")
     }
 
     func testD_Pdf() {
         start()
-        tap("tab-library"); tap("Amintiri din"); snap("30-pdf-book"); tap("Citește"); pause(3); snap("31-pdf"); labels("pdf")
-        at(0.95, 0.5).tap(); pause(1); at(0.9, 0.5).press(forDuration: 0.02, thenDragTo: at(0.1, 0.5)); pause(1); snap("32-pdf-turned")
-        at(0.5, 0.5).tap(); pause(1); snap("33-pdf-bars"); labels("pdf bars")
-        tap("Caută în carte"); let field = app.textFields.firstMatch; if field.waitForExistence(timeout: 4) { field.tap(); field.typeText("bunicul"); pause(2) }; snap("34-search")
+        tap("tab-library"); tap("Amintiri din"); tap("Citește"); pause(3); app.swipeLeft(); app.swipeLeft(); app.swipeLeft(); pause(1)
+        at(0.5, 0.5).tap(); pause(1); tap("Scrie pe pagină"); pause(1)
+        at(0.3, 0.3).press(forDuration: 0.02, thenDragTo: at(0.7, 0.33)); pause(1); snap("33-pdf-written"); tap("Ascunde uneltele")
+        tap("Caută în carte"); pause(2); app.typeText("bunic"); pause(3); snap("34-search"); labels("search")
     }
 
-    func testE_Landscape() {
-        XCUIDevice.shared.orientation = .landscapeLeft
+    func testE_Scan() {
         start()
-        snap("40-wide-home"); tap("tab-library"); tap("Povestea casei"); tap("Citește"); pause(2); snap("41-wide-reader"); tap("Caietul cărții", wait: 2); snap("42-wide-side")
-        XCUIDevice.shared.orientation = .portrait
+        tap("tab-library"); pause(4); snap("50-scan-library"); tap("Scan"); pause(3); snap("51-scan-book"); labels("scan"); tap("Citește"); pause(2); tap("Vezi ca text", wait: 3); pause(1); snap("52-scan-text"); labels("scan text")
     }
 
     override func tearDown() { print("MISSING IN ALL: \(missing)") }

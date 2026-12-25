@@ -20,6 +20,8 @@ val device = "\${ro.voxify.app.apple.DEVICE}"
 val wording = listOf(
     "Caută „Text în vorbire” în setările telefonului." to "Vocile se descarcă din Setări → Accesibilitate → Conținut citit → Voci.",
     "Look for “Text-to-speech” in your phone's settings." to "Voices are downloaded in Settings → Accessibility → Spoken Content → Voices.",
+    // New versions come through TestFlight or the App Store.
+    "OutlinedButton({ links.openUri(LATEST) }, Modifier.padding(top = 8.dp)) { Text(tr(\"Descarcă ultima versiune\", \"Download the latest version\")) }" to "",
     "de obicei la Google" to "la Apple", "usually to Google" to "to Apple",
     "Telefonul" to "$device-ul", "telefonului" to "$device-ului", "telefonul" to "$device-ul", "pe telefon" to "pe $device", "\"Phone voice\"" to "\"$device voice\"",
 ) + listOf("the", "The", "your", "Your", "this", "as").map { "$it phone" to "$it $device" }

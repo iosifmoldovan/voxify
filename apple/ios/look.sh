@@ -4,13 +4,14 @@ cd "$(dirname "$0")/../.."; mkdir -p shots/books
 name="${1:-iPad}"
 device=$(xcrun simctl list devices available | grep -E "$name (Air|Pro|1|\()" | head -1 | grep -oE "[0-9A-F-]{36}")
 cp app/src/test/resources/amintiri.pdf shots/books/Amintiri.pdf
+cp apple/ios/UITests/Scan.pdf shots/books/Scan.pdf
 python3 - <<'P'
 p = "Stau câteodată și-mi aduc aminte ce vremi și ce oameni mai erau în părțile noastre pe când începusem și eu a mă ridica băiețaș la casa părinților mei. "
 text = "\n\n".join(f"Capitolul {c}\n\n" + "\n\n".join(f"Paragraful {n}. " + p * 3 for n in range(1, 13)) for c in range(1, 6))
 open("shots/books/Povestea casei.txt", "w").write("Povestea casei\n\n" + text)
 P
 xcrun simctl boot "$device" 2>/dev/null; xcrun simctl bootstatus "$device" -b >/dev/null
-TEST_RUNNER_SHOTS="$PWD/shots" TEST_RUNNER_BOOKS="$PWD/shots/books/Povestea casei.txt|$PWD/shots/books/Amintiri.pdf" \
+TEST_RUNNER_SHOTS="$PWD/shots" TEST_RUNNER_BOOKS="$PWD/shots/books/Povestea casei.txt|$PWD/shots/books/Amintiri.pdf|$PWD/shots/books/Scan.pdf" \
 xcodebuild test-without-building -project apple/ios/Voxify.xcodeproj -scheme Voxify -destination "id=$device" -derivedDataPath out > shots/test.txt 2>&1
 result=$?
 grep -E "MISSING|LABELS|error:|Test Case|\*\* TEST" shots/test.txt | cut -c1-3200

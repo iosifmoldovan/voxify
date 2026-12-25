@@ -75,19 +75,22 @@ class PhoneAudioProbe(@Suppress("UNUSED_PARAMETER") context: Context) : AudioPro
     }
 }
 
+private var told: List<String>? = null
+
 /** Finds text in a picture with the reading eye of the system. */
 internal fun readPicture(png: ByteArray, width: Int, height: Int): List<OcrLine> {
     val request = VNRecognizeTextRequest().apply {
         recognitionLevel = VNRequestTextRecognitionLevelAccurate
         // Where the system knows no Romanian, its letters are still read, but no word is guessed.
         val known = runCatching { supportedRecognitionLanguagesAndReturnError(null) }.getOrNull().orEmpty().map { it.toString() }
+        if (known != told) { told = known; platform.Foundation.NSLog("Voxify reads pictures in: ${known.joinToString()}") }
         val wanted = listOf("ro-RO", "en-US").filter { it in known }
         if (wanted.isNotEmpty()) recognitionLanguages = wanted
         usesLanguageCorrection = "ro-RO" in wanted
     }
     VNImageRequestHandler(data = png.toData(), options = emptyMap<Any?, Any>()).performRequests(listOf(request), null)
     return request.results.orEmpty().filterIsInstance<VNRecognizedTextObservation>().mapNotNull { o ->
-        val text = (o.topCandidates(1u).firstOrNull() as? VNRecognizedText)?.string ?: return@mapNotNull null
+        val text = (o.topCandidates(1u).firstOrNull() as? VNRecognizedText)?.string?.replace('ã', 'ă')?.replace('Ã', 'Ă') ?: return@mapNotNull null
         o.boundingBox.useContents { OcrLine(text, (origin.x * width).toFloat(), ((1 - origin.y - size.height) * height).toFloat(), ((origin.x + size.width) * width).toFloat(), ((1 - origin.y) * height).toFloat()) }
     }
 }

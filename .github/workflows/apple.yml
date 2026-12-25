@@ -63,10 +63,13 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project apple/ios/Voxify.xcodeproj -scheme Voxify -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath out CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= 2>&1 > build.txt || { grep -vE '^\s*(cd|export|/Applications|builtin)' build.txt | tail -300 | cut -c1-600; exit 1; }
       - name: Walk through the app on an iPad
-        run: apple/ios/look.sh
+        run: apple/ios/look.sh iPad
+      - name: And on an iPhone
+        if: ${{ !cancelled() }}
+        run: apple/ios/look.sh iPhone testA_Screens; apple/ios/look.sh iPhone testC_Listen
       - name: Show the screens
         if: always()
-        run: for f in shots/*.jpg; do [ -e "$f" ] && base64 -b 6000 -i "$f" | sed "s|^|SCREEN $(basename "$f") |"; done; true
+        run: for f in shots/*/*.jpg; do [ -e "$f" ] && base64 -b 6000 -i "$f" | sed "s|^|SCREEN $(echo "$f" | tr / _) |"; done; true
 
   # The finished app without a signature. It installs on no device as it is; it shows that the finished build works.
   unsigned:

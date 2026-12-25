@@ -46,7 +46,10 @@ final class Tour: XCTestCase {
         snap("01-home"); labels("home")
         tap("tab-library"); snap("02-library"); labels("library")
         tap("tab-plan"); app.switches.firstMatch.tap(); pause(1); snap("03-reminder"); tap("Salvează", wait: 2)
-        tap("tab-home"); tap("Setări"); at(0.5, 0.8).press(forDuration: 0.02, thenDragTo: at(0.5, 0.05)); at(0.5, 0.8).press(forDuration: 0.02, thenDragTo: at(0.5, 0.05)); snap("08-settings-end")
+        tap("tab-home"); tap("Setări")
+        // A key that is not one: the answer of Google shows that the network and the drawer for keys work.
+        tap("Cheia API"); app.typeText("proba"); tap("Salvează și testează"); pause(6); snap("07-wrong-key"); app.swipeDown()
+        at(0.5, 0.8).press(forDuration: 0.02, thenDragTo: at(0.5, 0.05)); at(0.5, 0.8).press(forDuration: 0.02, thenDragTo: at(0.5, 0.05)); snap("08-settings-end")
         tap("Descarcă voci"); snap("08b-voices")
     }
 
@@ -54,13 +57,15 @@ final class Tour: XCTestCase {
         start()
         tap("tab-notes"); tap("Caiete"); tap("Foaie nouă"); pause(1)
         at(0.3, 0.35).press(forDuration: 0.02, thenDragTo: at(0.6, 0.5))
-        tap("Foaia și trimiterea"); tap("Linii"); tap("Trimite caietul ca PDF"); pause(4); snap("05-share"); labels("share")
+        tap("Foaia și trimiterea"); tap("Linii"); tap("Trimite caietul ca PDF"); pause(4); snap("05-share")
     }
 
     func testC_Listen() {
         start()
         tap("tab-library"); tap("Povestea casei"); tap("Ascultă"); pause(8); snap("20-player")
-        tap("Citește"); pause(3); snap("21-follow")
+        tap("Citește"); pause(3); snap("21-follow"); labels("follow")
+        at(0.4, 0.95).tap(); pause(1); tap("Notiță"); pause(1); snap("22-note"); labels("note")
+        if tap("Spune notița", wait: 2) { pause(4); snap("23-speak"); tap("Gata", wait: 2); pause(6); snap("24-spoken"); labels("spoken") }
     }
 
     func testD_Pdf() {

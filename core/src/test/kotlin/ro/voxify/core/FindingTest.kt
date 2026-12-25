@@ -14,7 +14,7 @@ class FindingTest {
     private fun p(text: String, page: Int? = null) = Block(BlockKind.PARAGRAPH, text, page)
 
     /** Runs a suspend function that never really waits. */
-    private fun <T> now(block: suspend () -> T): T {
+    internal fun <T> now(block: suspend () -> T): T {
         var result: Result<T>? = null
         block.startCoroutine(Continuation(EmptyCoroutineContext) { result = it })
         return result!!.getOrThrow()

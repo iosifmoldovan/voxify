@@ -5,7 +5,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** A printed line; [y] is the baseline measured from the top of the page. */
-data class PdfLine(val text: String, val x: Float, val right: Float, val y: Float, val size: Float, val bold: Boolean = false)
+data class PdfLine(
+    val text: String, val x: Float, val right: Float, val y: Float, val size: Float, val bold: Boolean = false,
+    /** Where every letter and digit begins and ends, when the page tells. */
+    val edges: FloatArray? = null,
+)
 data class PdfPage(val width: Float, val height: Float, val lines: List<PdfLine>)
 data class PdfOutlineItem(val title: String, val page: Int)
 

@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.util.Base64
 import java.util.UUID
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +33,13 @@ import ro.voxify.core.AudioTrack
 import ro.voxify.core.Backup
 import ro.voxify.core.BackupBook
 import ro.voxify.core.BackupDay
+import ro.voxify.core.BackupGone
 import ro.voxify.core.BackupNote
+import ro.voxify.core.BackupNotebook
+import ro.voxify.core.BackupPageInk
+import ro.voxify.core.BackupSheet
+import ro.voxify.core.Ink
+import ro.voxify.core.InkPicture
 import ro.voxify.core.Block
 import ro.voxify.core.BlockKind
 import ro.voxify.core.BookContent
@@ -105,6 +112,7 @@ class Library(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OpenBook>) = size > 2
     }
     private val backupLock = Mutex()
+    private val shareLock = Mutex()
 
     val books = db.books().all()
     val notes = db.notes().all()
@@ -541,12 +549,21 @@ class Library(
     }
 
     suspend fun addNote(note: Note) = db.notes().insert(note)
-    suspend fun updateNote(note: Note) = db.notes().update(note)
-    suspend fun deleteNote(note: Note) = db.notes().delete(note)
+    suspend fun updateNote(note: Note) = db.notes().update(note.copy(updatedAt = System.currentTimeMillis()))
+    suspend fun deleteNote(note: Note) {
+        db.ink().put(Gone(note.uid, System.currentTimeMillis()))
+        db.notes().delete(note)
+    }
+    private val naming = scope.launch { db.notes().nameOld() }
 
     // region Backup
 
     suspend fun backup(): Backup {
+        naming.join()
+        val written = db.ink().pages().groupBy { it.bookId }
+        val notebooks = db.ink().notebooks().first().map { n ->
+            BackupNotebook(n.uid, n.title, n.book, n.createdAt, n.updatedAt, db.ink().sheetsOf(n.id).map { BackupSheet(it.uid, it.place, it.paper, it.ink, it.words, it.updatedAt) })
+        }
         val notes = db.notes().all().first().groupBy { it.bookId }
         val days = db.days().all().first().groupBy { it.bookId }
         val names = collections.first().associate { it.id to it.name }
@@ -557,26 +574,50 @@ class Library(
                 BackupBook(
                     b.fingerprint, b.title, b.author, b.position, b.openedAt, b.finishedAt, b.hasText, b.goalDeadline, b.goalMinutes,
                     b.favorite, b.speed, shelves[b.id].orEmpty().filterNotNull(),
-                    notes[b.id].orEmpty().map { BackupNote(it.kind.name, it.chapter, it.block, it.start, it.endBlock, it.end, it.quote, it.text, it.color, it.createdAt) },
+                    notes[b.id].orEmpty().map { BackupNote(it.kind.name, it.chapter, it.block, it.start, it.endBlock, it.end, it.quote, it.text, it.color, it.createdAt, it.uid, it.style, it.tags, it.updatedAt) },
                     days[b.id].orEmpty().map { BackupDay(it.day, it.readChars, it.heardChars) },
+                    written[b.id].orEmpty().map { BackupPageInk(it.page, it.ink, it.words, it.updatedAt) },
                 )
             },
+            notebooks, db.ink().gone().map { BackupGone(it.uid, it.at) },
+            withContext(Dispatchers.IO) { notebooks.pictures().associateWith { name -> runCatching { Base64.getEncoder().encodeToString(sheetPicture(name).readBytes()) }.getOrNull() }.filterValues { it != null }.mapValues { it.value!! } },
         )
     }
 
-    /** Adds what is missing and never takes anything away, so the same backup can be brought back twice. */
+    private fun List<BackupNotebook>.pictures(): Set<String> =
+        flatMap { it.sheets }.flatMap { Ink.decode(it.ink).orEmpty() }.filterIsInstance<InkPicture>().map { it.file }.toSet()
+
+    /** A picture placed on a sheet. The name comes from ink, perhaps from another device, so it may not lead elsewhere. */
+    fun sheetPicture(name: String) = File(File(context.filesDir, "pictures").apply { mkdirs() }, name.substringAfterLast('/').ifBlank { "none" })
+
+    /**
+     * Adds what is missing and takes what is newer, so the same backup can be brought back twice and two devices can share
+     * one. Only what was deleted after it was last changed is taken away.
+     */
     suspend fun restore(backup: Backup): RestoreResult = backupLock.withLock {
+        naming.join()
         var notes = 0
+        val dao = db.ink()
+        val gone = dao.gone().associate { it.uid to it.at }.toMutableMap()
+        for (g in backup.gone) if (g.at > (gone[g.uid] ?: 0)) { gone[g.uid] = g.at; dao.put(Gone(g.uid, g.at)) }
+        fun isGone(uid: String, changed: Long) = (gone[uid] ?: 0) > changed
         val missing = ArrayList<String>()
         for (saved in backup.books) {
             val book = db.books().byFingerprint(saved.fingerprint)
             if (book == null) { missing += saved.title; continue }
-            val present = db.notes().of(book.id).first().map { it.copy(id = 0) }.toSet()
+            val present = db.notes().of(book.id).first().associateBy { it.uid }
+            present.values.filter { isGone(it.uid, it.updatedAt) }.forEach { db.notes().delete(it) }
             for (n in saved.notes) {
                 val kind = NoteKind.entries.firstOrNull { it.name == n.kind } ?: continue
-                val note = Note(0, book.id, kind, n.chapter, n.block, n.start, n.endBlock, n.end, n.quote, n.text, n.color, n.createdAt)
-                if (note !in present) { db.notes().insert(note); notes++ }
+                val uid = n.uid.ifEmpty { "${book.fingerprint}-${n.createdAt}-${n.start}-${n.end}" }
+                val changed = maxOf(n.updatedAt, n.createdAt)
+                val old = present[uid]
+                if (isGone(uid, changed) || (old != null && old.updatedAt >= changed)) continue
+                val note = Note(old?.id ?: 0, book.id, kind, n.chapter, n.block, n.start, n.endBlock, n.end, n.quote, n.text, n.color, n.createdAt, uid, n.style, n.tags, changed)
+                // The text may be divided differently here; the place of a note this device has stays as it is.
+                if (old != null) db.notes().update(note.copy(chapter = old.chapter, block = old.block, start = old.start, endBlock = old.endBlock, end = old.end)) else { db.notes().insert(note); notes++ }
             }
+            for (p in saved.ink) if (p.updatedAt > (dao.page(book.id, p.page)?.updatedAt ?: 0) && Ink.decode(p.ink) != null) dao.put(PageInk(book.id, p.page, p.ink, p.words, p.updatedAt))
             for (d in saved.days) {
                 db.days().begin(DayLog(d.day, book.id))
                 db.days().raise(d.day, book.id, d.read, d.heard)
@@ -588,6 +629,25 @@ class Library(
             if (book.finishedAt == null && saved.finishedAt != null) db.books().finish(book.id, saved.finishedAt)
             val at = saved.openedAt
             if (at != null && at > (book.openedAt ?: 0) && saved.hasText == book.hasText) moveLock.withLock { place(book, saved.position, at) }
+        }
+        withContext(Dispatchers.IO) {
+            for ((name, data) in backup.pictures) sheetPicture(name).let { if (!it.exists()) runCatching { it.writeBytes(Base64.getDecoder().decode(data)) } }
+        }
+        for (n in dao.notebooks().first()) {
+            if (isGone(n.uid, n.updatedAt)) { dao.delete(n); continue }
+            for (sheet in dao.sheetsOf(n.id)) if (isGone(sheet.uid, sheet.updatedAt)) dao.delete(sheet)
+        }
+        for (n in backup.notebooks) {
+            if (isGone(n.uid, n.updatedAt)) continue
+            val old = dao.notebook(n.uid)
+            val id = old?.id ?: dao.insert(Notebook(0, n.uid, n.title, n.book, n.createdAt, n.updatedAt))
+            if (old != null && n.updatedAt > old.updatedAt) dao.update(old.copy(title = n.title, book = n.book, updatedAt = n.updatedAt))
+            for (saved in n.sheets) {
+                val mine = dao.sheet(saved.uid)
+                if (isGone(saved.uid, saved.updatedAt) || (mine != null && mine.updatedAt >= saved.updatedAt) || Ink.decode(saved.ink) == null) continue
+                val sheet = Sheet(mine?.id ?: 0, saved.uid, id, saved.place, saved.paper, saved.ink, saved.words, saved.updatedAt)
+                if (mine == null) dao.insert(sheet) else dao.update(sheet)
+            }
         }
         RestoreResult(backup.books.size - missing.size, notes, missing)
     }
@@ -607,6 +667,19 @@ class Library(
             input.use { it.readBytes().decodeToString() }
         }
         return Backup.decode(text)?.let { restore(it) }
+    }
+
+    /** Meets the other devices in one file: takes what is new in it and leaves in it everything known here. False when it is something else. */
+    suspend fun share(uri: Uri): Boolean = shareLock.withLock {
+        val text = withContext(Dispatchers.IO) { (context.contentResolver.openInputStream(uri) ?: throw IOException("No stream")).use { it.readBytes().decodeToString() } }
+        // A file that was just made is empty.
+        val other = if (text.isBlank()) null else Backup.decode(text) ?: return@withLock false
+        if (other != null) restore(other)
+        val mine = backup().let { if (other != null) it.keeping(other) else it }
+        if (other == null || mine.copy(createdAt = other.createdAt, version = other.version) != other) withContext(Dispatchers.IO) {
+            (context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("No stream")).use { it.write(mine.encode().toByteArray()) }
+        }
+        true
     }
 
     // endregion

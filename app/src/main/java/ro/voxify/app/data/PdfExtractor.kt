@@ -1,5 +1,6 @@
 package ro.voxify.app.data
 
+import androidx.annotation.VisibleForTesting
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -75,9 +76,13 @@ object PdfExtractor {
     /** Width and height in points, 72 to the inch. */
     fun pageSize(file: File, page: Int): Pair<Int, Int> = open(file) { r -> r.openPage(page).use { it.width to it.height } }
 
-    fun pageCount(file: File): Int = open(file) { it.pageCount }
+    /** Draws pages in place of Android where its PDF renderer is missing, which is only in tests. */
+    interface Pages { fun count(file: File): Int; fun render(file: File, page: Int, width: Int): Bitmap }
+    @VisibleForTesting var instead: Pages? = null
 
-    fun render(file: File, page: Int, width: Int): Bitmap = open(file) { renderer ->
+    fun pageCount(file: File): Int = instead?.count(file) ?: open(file) { it.pageCount }
+
+    fun render(file: File, page: Int, width: Int): Bitmap = instead?.render(file, page, width) ?: open(file) { renderer ->
         renderer.openPage(page).use { p ->
             val bitmap = Bitmap.createBitmap(width, (width.toLong() * p.height / p.width).toInt().coerceIn(1, 8000), Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(Color.WHITE)
@@ -135,11 +140,17 @@ object PdfExtractor {
                 val text = buildString { glyphs.forEach { if (it == null) append(' ') else if (!isNoteMark(it)) append(it.unicode) } }
                 val bold = real.groupingBy { it.font }.eachCount().entries.sumOf { (font, n) -> if (font?.name.orEmpty().contains("bold", ignoreCase = true)) n else 0 } > real.size / 2
                 if (text.isNotBlank()) {
-                    out += PdfLine(text.replace(space, " ").trim(), real.minOf { it.xDirAdj }, real.maxOf { it.xDirAdj + it.widthDirAdj }, y, size, bold)
+                    out += PdfLine(text.replace(space, " ").trim(), real.minOf { it.xDirAdj }, real.maxOf { it.xDirAdj + it.widthDirAdj }, y, size, bold, edges(real.filter { !isNoteMark(it) }))
                 }
             }
             glyphs.clear()
         }
+
+        /** One glyph may stand for several letters, such as "fi". */
+        private fun edges(glyphs: List<TextPosition>): FloatArray = glyphs.flatMap { g ->
+            val each = g.widthDirAdj / g.unicode.length
+            g.unicode.indices.filter { g.unicode[it].isLetterOrDigit() }.flatMap { listOf(g.xDirAdj + it * each, g.xDirAdj + (it + 1) * each) }
+        }.toFloatArray()
     }
 
     /** The library asks for the page size at every letter, and works it out again each time with arithmetic that is very slow on Android. */

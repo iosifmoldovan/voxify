@@ -1,5 +1,21 @@
 package ro.voxify.app
 
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.rendering.PDFRenderer
+import org.junit.Assert.assertTrue
+import ro.voxify.app.data.PageTurn
+import ro.voxify.app.data.PdfExtractor
+import ro.voxify.app.ui.annotatedPdf
+import ro.voxify.app.ui.positionOf
+import ro.voxify.core.Ink
+import ro.voxify.core.InkStroke
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,6 +32,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -88,6 +105,8 @@ class ScreensTest {
         }
     }
 
+    @org.junit.After fun ownPages() { PdfExtractor.instead = null }
+
     @Before fun phoneVoice() {
         // The start-up provider that does this on a phone does not run here.
         runCatching { WorkManager.initialize(context, Configuration.Builder().build()) }
@@ -119,10 +138,10 @@ class ScreensTest {
         }
     }
 
-    private fun shot(name: String) {
+    private fun shot(name: String, showing: String? = null) {
         repeat(8) { compose.mainClock.advanceTimeBy(300); waitABit() }
         val folder = File("build/screens").apply { mkdirs() }
-        val picture = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+        val picture = (if (showing == null) compose.onAllNodes(isRoot()).onLast() else compose.onAllNodes(isRoot() and hasAnyDescendant(hasText(showing))).onFirst()).captureToImage().asAndroidBitmap()
         val small = Bitmap.createScaledBitmap(picture.copy(Bitmap.Config.ARGB_8888, false), picture.width * 3 / 4, picture.height * 3 / 4, true)
         File(folder, "$name.jpg").outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 72, it) }
     }
@@ -219,4 +238,139 @@ class ScreensTest {
     }
 
     private fun hasClickLabel(label: String) = SemanticsMatcher("click label $label") { it.config.getOrNull(SemanticsActions.OnClick)?.label == label }
+
+    /** Draws with a pen as Android reports it, through places given as parts of the node. */
+    private fun pen(node: SemanticsNodeInteraction, vararg at: Pair<Float, Float>, button: Boolean = false, tool: Int = MotionEvent.TOOL_TYPE_STYLUS) {
+        val n = node.fetchSemanticsNode()
+        val view = (n.root as ViewRootForTest).view
+        val box = n.boundsInRoot
+        val down = SystemClock.uptimeMillis()
+        val path = at.toList().zipWithNext().flatMap { (a, b) -> (0 until 12).map { a.first + (b.first - a.first) * it / 12 to a.second + (b.second - a.second) * it / 12 } } + at.last()
+        fun send(action: Int, i: Int) {
+            val (x, y) = path[i]
+            val event = MotionEvent.obtain(
+                down, down + i * 8L, action, 1, arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = tool }),
+                arrayOf(MotionEvent.PointerCoords().apply { this.x = box.left + x * box.width; this.y = box.top + y * box.height; pressure = 0.3f + 0.5f * i / path.size; size = 1f }),
+                0, if (button) MotionEvent.BUTTON_STYLUS_PRIMARY else 0, 1f, 1f, 0, 0, if (tool == MotionEvent.TOOL_TYPE_STYLUS) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN, 0,
+            )
+            compose.runOnUiThread { view.dispatchTouchEvent(event) }
+            event.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, 0)
+        for (i in 1 until path.size) send(MotionEvent.ACTION_MOVE, i)
+        send(MotionEvent.ACTION_UP, path.lastIndex)
+        repeat(3) { waitABit() }
+    }
+
+    private fun wave(x: Float, y: Float, n: Int = 9, w: Float = 0.022f, h: Float = 0.018f) = Array(n) { x + it * w to y + if (it % 2 == 0) 0f else -h }
+
+    @Test fun `a sheet is written on with a pen`() {
+        start(dark = false)
+        open { first(hasTestTag("tab-notes")).performClick() }
+        open { text("Caiete").performClick() }
+        shot("41-notebooks-empty")
+        open { text("Foaie nouă").performClick() }
+        val sheet = first(hasTestTag("sheet"))
+        waitABit()
+        pen(sheet, *wave(0.1f, 0.2f)); pen(sheet, *wave(0.4f, 0.2f, 13)); pen(sheet, *wave(0.1f, 0.26f, 19))
+        open { first(hasContentDescription("Marker")).performClick() }
+        pen(sheet, 0.09f to 0.19f, 0.62f to 0.19f)
+        fun ink() = run { app.db.ink().sheetsOf(app.db.ink().notebooks().first().single().id) }.first().let { Ink.decode(it.ink)!! }
+        waitUntil("four strokes, there are ${ink().size}") { ink().size == 4 }
+        assertTrue((ink()[0] as InkStroke).points.let { p -> p.pressure(p.size - 1) > p.pressure(0) + 0.2f })
+        shot("42-sheet")
+        // The button on the pen rubs out, whatever the tool.
+        pen(sheet, 0.3f to 0.22f, 0.3f to 0.28f, button = true)
+        waitUntil("the third line to be gone") { ink().size == 3 }
+        open { first(hasContentDescription("Anulează")).performClick() }
+        waitUntil("undo") { ink().size == 4 }
+        open { first(hasContentDescription("Selectează")).performClick() }
+        pen(sheet, 0.05f to 0.14f, 0.36f to 0.14f, 0.36f to 0.22f, 0.05f to 0.22f, 0.05f to 0.14f)
+        open { first(hasContentDescription("Schimbă culoarea")).assertExists() }
+        shot("43-chosen")
+        open { first(hasContentDescription("Șterge")).performClick() }
+        waitUntil("the chosen words to be gone") { ink().size == 3 }
+        open { first(hasContentDescription("Stilou")).performClick() }
+        open { first(hasContentDescription("Stilou")).performClick() }
+        open { text("Linii drepte").assertExists() }
+        shot("44-pen-settings", "Linii drepte")
+    }
+
+    private fun importPdf(): String {
+        PDFBoxResourceLoader.init(context)
+        PdfExtractor.instead = object : PdfExtractor.Pages {
+            override fun count(file: File) = PDDocument.load(file).use { it.numberOfPages }
+            override fun render(file: File, page: Int, width: Int) = PDDocument.load(file).use { d -> PDFRenderer(d).renderImage(page, width / d.getPage(page).cropBox.width) }
+        }
+        app.library.importAll(listOf(Uri.fromFile(File(javaClass.getResource("/amintiri.pdf")!!.toURI()))))
+        return (run { app.library.importResults.first() } as ImportResult.Done).bookId
+    }
+
+    @Test fun `a printed page is marked and written on`() {
+        val id = importPdf()
+        run { app.library.moveTo(id, positionOf(app.library.open(id)!!.content, true, 5), Source.EYES) }
+        start(dark = false)
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { text("Citește").performClick() }
+        open { first(hasContentDescription("Pagina originală")).performClick() }
+        repeat(20) { waitABit() }
+        shot("50-pages")
+        val page = first(hasContentDescription("Pagina 6"))
+        repeat(150) { waitABit() }
+        shot("51-page")
+        pen(page, *wave(0.45f, 0.9f))
+        waitUntil("ink on the page") { run { app.db.ink().pagesOf(id) }.any { it.ink.isNotEmpty() } }
+        open { first(hasContentDescription("Marker")).performClick() }
+        pen(page, 0.15f to 0.415f, 0.8f to 0.415f)
+        waitUntil("a highlight of printed words") { run { app.db.notes().of(id).first() }.isNotEmpty() }
+        assertTrue(run { app.db.notes().of(id).first() }.single().quote.length > 15)
+        shot("52-page-written")
+        open { first(hasContentDescription("Ascunde uneltele")).performClick() }
+        page.performTouchInput { longClick(percentOffset(0.5f, 0.55f)) }
+        open { first(hasContentDescription("Pune în caiet")).assertExists() }
+        shot("53-page-selection")
+        open { first(hasContentDescription("Pune în caiet")).performClick() }
+        waitUntil("the clipping") { run { app.db.ink().notebooks().first() }.singleOrNull()?.let { n -> run { app.db.ink().sheetsOf(n.id) }.any { it.ink.isNotEmpty() } } == true }
+        val copy = run { annotatedPdf(context, app.db.books().get(id)!!) }
+        assertTrue(copy.length() > 10_000)
+        PDDocument.load(copy).use { assertTrue(it.numberOfPages == 49) }
+        File("build/screens").mkdirs()
+        run { val p = app.db.ink().pagesOf(id).single().page; PdfExtractor.render(copy, p, 700) }.let { b -> File("build/screens/54-export.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
+    }
+
+    @Test fun `words are marked with a pen and pages are turned`() {
+        fill()
+        run { app.settings.update { it.copy(turn = PageTurn.PAGES) } }
+        start(dark = false)
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { text("Citește").performClick() }
+        val paragraph = first(hasClickLabel("Deschide notița sau arată barele"))
+        repeat(10) { waitABit() }
+        val before = run { app.db.notes().all().first() }.size
+        pen(compose.onAllNodes(isRoot()).onFirst(), 0.2f to 0.4f, 0.7f to 0.4f)
+        waitUntil("a highlight") { run { app.db.notes().all().first() }.size == before + 1 }
+        val quote = run { app.db.notes().all().first() }.first().quote
+        assertTrue(quote, quote.length > 5 && !quote.startsWith(" ") && !quote.endsWith(" "))
+        paragraph.assertExists()
+        shot("61-paged")
+        compose.onAllNodes(isRoot()).onFirst().performTouchInput { longClick(percentOffset(0.5f, 0.5f)) }
+        shot("62-selection")
+        assertTrue(compose.onAllNodes(hasContentDescription("Scrie o notiță")).fetchSemanticsNodes().isNotEmpty())
+        open { first(hasContentDescription("Scrie o notiță")).performClick() }
+    }
+
+    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun `a tablet shows the book and the notebook side by side`() {
+        fill()
+        run { app.settings.update { it.copy(turn = PageTurn.PAGES) } }
+        start(dark = false)
+        shot("71-tablet-home")
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { text("Citește").performClick() }
+        repeat(10) { waitABit() }
+        shot("72-tablet-spread")
+        open { first(hasContentDescription("Caietul cărții")).performClick() }
+        val sheet = first(hasTestTag("sheet"))
+        pen(sheet, *wave(0.3f, 0.2f)); pen(sheet, *wave(0.3f, 0.3f, 15))
+        shot("73-tablet-side")
+    }
 }

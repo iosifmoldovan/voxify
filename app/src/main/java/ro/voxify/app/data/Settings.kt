@@ -31,6 +31,7 @@ enum class Paper { AUTO, WHITE, SEPIA, NIGHT }
 enum class BookSort { RECENT, ADDED, TITLE, AUTHOR, PROGRESS }
 /** The voice was stopped by the sleep timer; [from] is where the timer was set, the last place surely heard. */
 data class Slept(val bookId: String, val from: Position)
+enum class PageTurn { SCROLL, PAGES }
 enum class ReaderFont { LITERATA, ATKINSON, SYSTEM }
 
 data class Settings(
@@ -54,6 +55,19 @@ data class Settings(
     val skipSeconds: Int = 15,
     val sort: BookSort = BookSort.RECENT,
     val slept: Slept? = null,
+    val turn: PageTurn = PageTurn.SCROLL,
+    /** Printed pages are shown without their white edges. */
+    val trimPages: Boolean = true,
+    /** What the reader calls each colour, empty for its own name. */
+    val colorNames: List<String> = emptyList(),
+    /** The marker used last; the pen on text marks with it. */
+    val lastColor: Int = 0,
+    val lastMark: Int = 0,
+    /** The drawing tools as they were left, see [ro.voxify.app.ui.InkTools]. */
+    val tools: String = "",
+    /** The file in which devices meet, for example in Google Drive. */
+    val syncFile: String? = null,
+    val syncedAt: Long = 0,
 )
 
 private val Context.store by preferencesDataStore("settings")
@@ -83,6 +97,14 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val skip = intPreferencesKey("skip_seconds")
         val sort = stringPreferencesKey("sort")
         val slept = stringPreferencesKey("slept")
+        val turn = stringPreferencesKey("page_turn")
+        val trim = booleanPreferencesKey("trim_pages")
+        val colors = stringPreferencesKey("color_names")
+        val lastColor = intPreferencesKey("last_color")
+        val lastMark = intPreferencesKey("last_mark")
+        val tools = stringPreferencesKey("ink_tools")
+        val sync = stringPreferencesKey("sync_file")
+        val synced = longPreferencesKey("synced_at")
     }
 
     val flow: Flow<Settings> = context.store.data.map(::read)
@@ -111,6 +133,14 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             skipSeconds = p[K.skip] ?: d.skipSeconds,
             sort = p[K.sort]?.let(BookSort::valueOf) ?: d.sort,
             slept = p[K.slept]?.split('|')?.takeIf { it.size == 4 }?.let { Slept(it[0], Position(it[1].toInt(), it[2].toInt(), it[3].toInt())) },
+            turn = p[K.turn]?.let(PageTurn::valueOf) ?: d.turn,
+            trimPages = p[K.trim] ?: d.trimPages,
+            colorNames = p[K.colors]?.split('\n') ?: d.colorNames,
+            lastColor = p[K.lastColor] ?: d.lastColor,
+            lastMark = p[K.lastMark] ?: d.lastMark,
+            tools = p[K.tools] ?: d.tools,
+            syncFile = p[K.sync],
+            syncedAt = p[K.synced] ?: d.syncedAt,
         )
     }
 
@@ -129,6 +159,14 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             p[K.spacing] = s.lineSpacing
             p[K.skip] = s.skipSeconds
             p[K.sort] = s.sort.name
+            p[K.turn] = s.turn.name
+            p[K.trim] = s.trimPages
+            p[K.colors] = s.colorNames.joinToString("\n") { it.replace('\n', ' ') }
+            p[K.lastColor] = s.lastColor
+            p[K.lastMark] = s.lastMark
+            p[K.tools] = s.tools
+            s.syncFile.let { if (it == null) p.remove(K.sync) else p[K.sync] = it }
+            p[K.synced] = s.syncedAt
             s.slept.let { if (it == null) p.remove(K.slept) else p[K.slept] = "${it.bookId}|${it.from.chapter}|${it.from.block}|${it.from.offset}" }
             p[K.words] = Json.encodeToString(wordList, s.pronunciations)
             if (s.reminderAt == null) p.remove(K.reminder) else p[K.reminder] = s.reminderAt

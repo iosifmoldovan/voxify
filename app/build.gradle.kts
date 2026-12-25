@@ -25,6 +25,8 @@ android {
         val build = System.getenv("VOXIFY_BUILD")?.toIntOrNull() ?: 1
         versionCode = build
         versionName = "1.0.$build"
+        // Real phones and tablets; the others are only for emulators and would make the file much larger.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
         if (signing.containsKey("storeFile")) create("release") {
@@ -84,6 +86,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.mlkit.text)
+    implementation(libs.mlkit.ink)
 
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(platform(libs.compose.bom))

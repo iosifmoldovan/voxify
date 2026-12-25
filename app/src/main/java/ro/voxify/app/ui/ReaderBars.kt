@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,7 +33,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Spellcheck
@@ -45,7 +48,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,15 +66,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,7 +88,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ro.voxify.app.app
+import ro.voxify.app.data.MarkStyle
 import ro.voxify.app.data.OpenBook
+import ro.voxify.app.data.PageTurn
 import ro.voxify.app.data.Paper
 import ro.voxify.app.data.ReaderFont
 import ro.voxify.app.data.Settings
@@ -112,32 +119,51 @@ fun ReaderWait(nav: NavHostController, problem: String?, action: @Composable () 
     }
 }
 
-class SelectionActions(val onClose: () -> Unit, val onColor: (Int) -> Unit, val onNote: () -> Unit, val onCorrect: (() -> Unit)?, val onCopy: () -> Unit, val onListen: () -> Unit, val onSilence: () -> Unit)
+class SelectionActions(
+    val onClose: () -> Unit, val onColor: (Int, MarkStyle) -> Unit, val onNote: () -> Unit, val onClip: () -> Unit, val onCorrect: (() -> Unit)?, val onCopy: () -> Unit, val onListen: () -> Unit, val onSilence: (() -> Unit)?,
+)
 
 @Composable
-fun SelectionBar(silenced: Boolean, actions: SelectionActions) =
+fun SelectionBar(settings: Settings, silenced: Boolean, actions: SelectionActions) {
+    val app = LocalContext.current.app
+    val style = MarkStyle.entries.getOrElse(settings.lastMark) { MarkStyle.MARKER }
+    fun keep(change: (Settings) -> Settings) { app.scope.launch { app.settings.update(change) } }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))) {
-        Column(Modifier.fillMaxWidth().windowInsetsPadding(safe(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                listOf("galben", "verde", "roșu").forEachIndexed { i, name -> ColorButton(i, "Subliniază cu $name") { actions.onColor(i) } }
-                Spacer(Modifier.weight(1f))
-                IconButton(actions.onNote) { Icon(Icons.Rounded.EditNote, "Scrie o notiță") }
-                actions.onCorrect?.let { IconButton(it) { Icon(Icons.Rounded.Spellcheck, "Corectează textul") } }
-                IconButton(actions.onCopy) { Icon(Icons.Rounded.ContentCopy, "Copiază") }
-                IconButton(actions.onClose) { Icon(Icons.Rounded.Close, "Închide selecția") }
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(safe(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                highlightColors.indices.forEach { i -> ColorButton(i, "Subliniază: ${settings.colorName(i)}") { keep { it.copy(lastColor = i) }; actions.onColor(i, style) } }
             }
-            Text("Atinge altă frază ca să extinzi selecția.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(actions.onListen) { Icon(Icons.Rounded.Headphones, null, Modifier.size(18.dp)); Text("Ascultă de aici", Modifier.padding(start = 6.dp)) }
-                OutlinedButton(actions.onSilence) { Icon(Icons.Rounded.VoiceOverOff, null, Modifier.size(18.dp)); Text(if (silenced) "Citește cu voce" else "Sari la ascultare", Modifier.padding(start = 6.dp)) }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                MarkStyle.entries.forEach { m -> StyleButton(m, m == style) { keep { it.copy(lastMark = m.ordinal) } } }
+                Spacer(Modifier.width(8.dp))
+                IconButton(actions.onNote) { Icon(Icons.Rounded.EditNote, "Scrie o notiță") }
+                IconButton(actions.onClip) { Icon(Icons.Rounded.Draw, "Pune în caiet") }
+                IconButton(actions.onCopy) { Icon(Icons.Rounded.ContentCopy, "Copiază") }
+                IconButton(actions.onListen) { Icon(Icons.Rounded.Headphones, "Ascultă de aici") }
+                actions.onSilence?.let { IconButton(it) { Icon(if (silenced) Icons.Rounded.RecordVoiceOver else Icons.Rounded.VoiceOverOff, if (silenced) "Citește cu voce" else "Sari la ascultare") } }
+                actions.onCorrect?.let { IconButton(it) { Icon(Icons.Rounded.Spellcheck, "Corectează textul") } }
+                IconButton(actions.onClose) { Icon(Icons.Rounded.Close, "Închide selecția") }
             }
         }
     }
+}
+
+@Composable
+fun StyleButton(style: MarkStyle, on: Boolean, onClick: () -> Unit) = Box(
+    Modifier.size(44.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent).clickable(role = Role.RadioButton, onClick = onClick)
+        .semantics { contentDescription = style.label(); selected = on },
+    contentAlignment = Alignment.Center,
+) {
+    Text(
+        "A", Modifier.background(if (style == MarkStyle.MARKER) highlightColors[0].copy(alpha = 0.55f) else Color.Transparent).padding(horizontal = 5.dp), fontWeight = FontWeight.SemiBold,
+        textDecoration = when (style) { MarkStyle.MARKER -> null; MarkStyle.UNDERLINE -> TextDecoration.Underline; MarkStyle.STRIKE -> TextDecoration.LineThrough },
+    )
+}
 
 @Composable
 private fun ColorButton(index: Int, label: String, onClick: () -> Unit) =
     Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(30.dp).clip(CircleShape).background(highlightColors[index]))
+        Box(Modifier.size(32.dp).clip(CircleShape).background(highlightColors[index]))
     }
 
 @Composable
@@ -215,11 +241,23 @@ private val fonts = listOf(ReaderFont.LITERATA to "Literata", ReaderFont.ATKINSO
 private val papers = listOf(Paper.AUTO to "Automat", Paper.WHITE to "Albă", Paper.SEPIA to "Sepia", Paper.NIGHT to "Noapte")
 
 @Composable
-fun TextSheet(settings: Settings, onClose: () -> Unit) {
+fun TextSheet(settings: Settings, pages: Boolean, onClose: () -> Unit) {
     val app = LocalContext.current.app
     fun set(change: (Settings) -> Settings) { app.scope.launch { app.settings.update(change) } }
     ModalBottomSheet(onClose) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (pages) {
+                SwitchRow(settings.trimPages, { on -> set { it.copy(trimPages = on) } }) {
+                    Text("Taie marginile albe")
+                    Text("Textul paginii se vede mai mare.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                return@Column
+            }
+            Text("Paginile", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(settings.turn == PageTurn.SCROLL, { set { it.copy(turn = PageTurn.SCROLL) } }, { Text("Derulare") })
+                FilterChip(settings.turn == PageTurn.PAGES, { set { it.copy(turn = PageTurn.PAGES) } }, { Text("Răsfoire") })
+            }
             Text("Mărimea textului", style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("A", fontSize = 14.sp)

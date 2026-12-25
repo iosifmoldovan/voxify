@@ -8,10 +8,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import ro.voxify.app.data.Handwriting
 import ro.voxify.app.data.Library
+import ro.voxify.app.data.Notebooks
 import ro.voxify.app.data.SettingsStore
+import ro.voxify.app.data.Sync
 import ro.voxify.app.data.VoxifyDb
 import ro.voxify.app.player.BookPlayer
+import ro.voxify.app.ui.InkPainter
 import ro.voxify.app.voice.GoogleVoice
 import ro.voxify.app.voice.Narrator
 import ro.voxify.app.voice.PhoneVoice
@@ -25,6 +29,13 @@ class VoxifyApp : Application() {
     val db by lazy { Room.databaseBuilder(this, VoxifyDb::class.java, "voxify.db").build() }
     val settings by lazy { SettingsStore(this) }
     val library by lazy { Library(this, db, scope, { settings.now().pronunciations }) { TextScan.start(this, it) } }
+    val handwriting by lazy { Handwriting() }
+    val notebooks by lazy { Notebooks(this, db, library, handwriting, scope) }
+    val sync by lazy { Sync(this, settings, library) }
+    val painter by lazy { InkPainter(library::sheetPicture) }
+    /** Book ids to the fingerprints of their files, for links that hold on every device. */
+    @Volatile var fingerprints: Map<String, String> = emptyMap()
+        private set
     val narrator by lazy { Narrator(this, settings, GoogleVoice(), PhoneVoice(this), scope, library::dir) }
     val downloads by lazy { Downloads(this) }
     val player by lazy {
@@ -36,5 +47,10 @@ class VoxifyApp : Application() {
                 p.slept.drop(1).collect { slept -> settings.update { it.copy(slept = slept) } }
             }
         }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        scope.launch { library.books.collect { all -> fingerprints = all.associate { it.id to it.fingerprint } } }
     }
 }

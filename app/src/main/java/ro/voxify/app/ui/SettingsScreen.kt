@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import java.io.IOException
 import java.time.LocalDate
@@ -92,6 +93,11 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
             message(try { app.library.readBackup(uri)?.let(::restoredText) ?: "Fișierul acesta nu este o copie Voxify." } catch (_: Exception) { "Nu am putut citi copia." })
         }
     }
+
+    val syncProblem by app.sync.problem.collectAsStateWithLifecycle()
+    fun useFile(uri: android.net.Uri?) { if (uri != null) app.scope.launch { message(if (app.sync.use(uri)) "Sincronizarea este pornită." else "Fișierul nu a putut fi folosit. Încearcă altul.") } }
+    val newSync = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json"), ::useFile)
+    val oldSync = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::useFile)
 
     fun test(lang: Lang, natural: Boolean) {
         testing = true
@@ -208,9 +214,26 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
                 }
             }
 
+            SectionTitle("Telefon și tabletă")
+            Card {
+                if (settings.syncFile == null) {
+                    Text("Notițele, caietele, scrisul de pe pagini și progresul pot fi aceleași pe mai multe dispozitive, printr-un fișier din Google Drive. Pe primul dispozitiv creezi fișierul, pe celelalte îl alegi. Cărțile se adaugă separat pe fiecare.", color = muted)
+                    FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton({ newSync.launch("voxify-sincronizare.json") }) { Text("Creează fișierul") }
+                        OutlinedButton({ oldSync.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Alege fișierul") }
+                    }
+                } else {
+                    Text(syncProblem ?: if (settings.syncedAt == 0L) "Sincronizez…" else "Sincronizat ultima dată: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, java.util.Locale.forLanguageTag("ro")).format(java.util.Date(settings.syncedAt)), color = if (syncProblem != null) MaterialTheme.colorScheme.error else muted)
+                    FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton({ app.scope.launch { app.sync.now() } }) { Text("Sincronizează acum") }
+                        TextButton({ app.scope.launch { app.sync.stop() } }) { Text("Oprește") }
+                    }
+                }
+            }
+
             SectionTitle("Copie de siguranță")
             Card {
-                Text("Notițele, progresul și planurile sunt doar pe acest telefon. Salvează-le din când în când într-un fișier, de exemplu în Google Drive. Cărțile și înregistrările nu intră în copie.", color = muted)
+                Text("Notițele, caietele, progresul și planurile sunt doar pe acest dispozitiv. Salvează-le din când în când într-un fișier, de exemplu în Google Drive. Cărțile și înregistrările nu intră în copie.", color = muted)
                 FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ saveBackup.launch("voxify-${LocalDate.now()}.json") }) { Text("Salvează o copie") }
                     OutlinedButton({ openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Adu înapoi o copie") }

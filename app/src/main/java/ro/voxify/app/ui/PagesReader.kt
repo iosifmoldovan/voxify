@@ -2,9 +2,49 @@
 
 package ro.voxify.app.ui
 
+import android.content.ClipData
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.abs
+import ro.voxify.app.VoxifyApp
+import ro.voxify.app.data.MarkStyle
+import ro.voxify.app.data.Note
+import ro.voxify.app.data.NoteKind
+import ro.voxify.core.Area
+import ro.voxify.core.BookContent
+import ro.voxify.core.BookLink
+import ro.voxify.core.Crop
+import ro.voxify.core.Ink
+import ro.voxify.core.InkStroke
+import ro.voxify.core.InkText
+import ro.voxify.core.Margins
+import ro.voxify.core.PageWords
+import ro.voxify.core.Words
 import android.graphics.Bitmap
 import android.util.LruCache
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -54,7 +94,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -63,7 +102,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -92,15 +130,63 @@ import ro.voxify.core.Position
 
 private class PageCache(private val file: File) {
     private val lock = Mutex()
-    private val cache = object : LruCache<String, Bitmap>(64 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 }
+    private val cache = object : LruCache<String, Bitmap>(96 * 1024) { override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 }
+    private val contents = HashMap<Int, Crop?>()
     suspend fun get(page: Int, width: Int): Bitmap? = cache.get("$page.$width") ?: lock.withLock {
         withContext(Dispatchers.IO) { runCatching { PdfExtractor.render(file, page, width) }.getOrNull()?.also { cache.put("$page.$width", it) } }
     }
+
+    /** The part of a page that has something printed on it. */
+    suspend fun content(page: Int): Crop? = lock.withLock {
+        if (page in contents) contents[page] else withContext(Dispatchers.IO) {
+            runCatching {
+                val small = PdfExtractor.render(file, page, 200)
+                val pixels = IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }
+                Margins.content(pixels, small.width, small.height)
+            }.getOrDefault(Crop())
+        }.also { contents[page] = it }
+    }
 }
 
-/** The PDF exactly as printed, with the sentence being spoken marked on it. */
+/** What is written on the pages of one book. A page is taken from the database once, when the book is opened. */
+@Stable
+class PageBoards(private val bookId: String, private val app: VoxifyApp) {
+    private var stored by mutableStateOf<Map<Int, String>?>(null)
+    private val boards = HashMap<Int, InkBoard>()
+    private val savers = HashMap<Int, InkSaver>()
+    /** The page written on last, which is where undo belongs. */
+    var last by mutableStateOf<InkBoard?>(null)
+        private set
+
+    suspend fun load() { stored = app.db.ink().pagesOf(bookId).associate { it.page to it.ink } }
+
+    /** Null until the ink is known, and for a page whose ink cannot be read. */
+    fun of(page: Int): InkBoard? = boards[page] ?: stored?.let { all ->
+        Ink.decode(all[page].orEmpty())?.let { items ->
+            InkBoard(items) { b ->
+                last = b
+                savers.getOrPut(page) { InkSaver(app.scope) { app.notebooks.writePage(bookId, page, it) } }.save(b.items)
+            }.also { boards[page] = it }
+        }
+    }
+    fun chosen(): InkBoard? = boards.values.firstOrNull { it.chosen.isNotEmpty() }
+    fun close() = savers.values.forEach { it.close() }
+}
+
+/** Where the words of [part] are printed. */
+suspend fun boxesOf(content: BookContent, printed: PrintedPages, part: Selection): List<PageBox> = withContext(Dispatchers.Default) {
+    val blocks = content.chapters.getOrNull(part.from.chapter)?.blocks ?: return@withContext emptyList()
+    (part.from.block..minOf(part.to.block, blocks.lastIndex)).flatMap { b ->
+        val block = blocks[b]
+        val range = part.rangeIn(b, block.text.length)
+        val first = block.page
+        if (range == null || first == null || !block.isVisible) emptyList() else PageMatch.locate(first, block.text, range.first, range.last + 1, printed::text)
+    }
+}
+
+/** The PDF exactly as printed, with highlights, handwriting and the sentence being spoken on it. */
 @Composable
-fun PagesReader(book: Book, open: OpenBook, place: Place, nav: NavHostController, settings: Settings, onText: (() -> Unit)?) {
+fun PagesReader(book: Book, open: OpenBook, place: Place, nav: NavHostController, settings: Settings, goTo: Visit?, onNotebook: () -> Unit, onText: (() -> Unit)?) {
     val app = LocalContext.current.app
     val file = remember { app.library.source(book) }
     val cache = remember { PageCache(file) }
@@ -110,17 +196,23 @@ fun PagesReader(book: Book, open: OpenBook, place: Place, nav: NavHostController
         0 -> ReaderWait(nav, "Paginile nu pot fi deschise.") {
             onText?.let { TextButton(it) { Text("Vezi ca text") } }
         }
-        else -> PagesBody(book, open, place, nav, settings, onText, cache, pages)
+        else -> BoxWithConstraints { PagesBody(book, open, place, nav, settings, goTo, onNotebook, onText, cache, pages, if (maxWidth >= 840.dp && maxWidth > maxHeight) 2 else 1) }
     }
 }
 
+private class PageMark(val box: PageBox, val note: Note)
+
+/** Where a printed page stands on the screen, and how it is cut. */
+private class Shown(val page: Int, val coordinates: LayoutCoordinates, val crop: Crop)
+
 @Composable
-private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostController, settings: Settings, onText: (() -> Unit)?, cache: PageCache, count: Int) {
+private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostController, settings: Settings, goTo: Visit?, onNotebook: () -> Unit, onText: (() -> Unit)?, cache: PageCache, count: Int, across: Int) {
     val app = LocalContext.current.app
+    val message = LocalMessage.current
+    val clipboard = LocalClipboard.current
     val lightApp = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val start = pageOf(open.content, book.hasText, place.position).coerceIn(0, count - 1)
-    val list = remember { LazyListState(start) }
-    val page by remember { derivedStateOf { list.layoutInfo.let { i -> i.visibleItemsInfo.lastOrNull { it.offset < i.viewportSize.height / 2 }?.index } ?: list.firstVisibleItemIndex } }
+    val list = remember(across) { LazyListState(pageOf(open.content, book.hasText, place.position).coerceIn(0, count - 1) / across) }
+    val page by remember(list) { derivedStateOf { (list.layoutInfo.let { i -> i.visibleItemsInfo.lastOrNull { it.offset < i.viewportSize.height / 2 }?.index } ?: list.firstVisibleItemIndex) * across } }
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var left by remember { mutableFloatStateOf(0f) }
     var byHand by remember { mutableStateOf(false) }
@@ -130,28 +222,66 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
     val voiceActive = voice?.isActive == true
     val voiceNow by rememberUpdatedState(voiceActive)
     var follow by rememberSaveable { mutableStateOf(true) }
-    var searching by rememberSaveable { mutableStateOf(false) }
+    var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     var hit by remember { mutableStateOf<Found?>(null) }
     val scope = rememberCoroutineScope()
 
+    val tools = rememberInkTools(settings)
+    /** With the tools out, a finger may write as well; put away, a finger selects words. The pen always writes. */
+    var writing by rememberSaveable { mutableStateOf(false) }
+    val boards = remember(book.id) { PageBoards(book.id, app) }
+    LaunchedEffect(boards) { boards.load() }
+    DisposableEffect(boards) { onDispose { boards.close() } }
+    // The tools come by themselves with the first stroke of the pen; once put away, the pen writes again and does not erase.
+    LaunchedEffect(boards.last?.items) { if (boards.last != null && !tools.finger) writing = true }
+    LaunchedEffect(writing) { if (!writing && tools.tool != Tool.MARKER) tools.tool = Tool.PEN }
+    var editing by remember { mutableStateOf<Pair<InkBoard, TextEditing>?>(null) }
+    val readInk = rememberInkReader()
+
+    var selection by remember { mutableStateOf<Selection?>(null) }
+    var noting by rememberSaveable(stateSaver = NoteSaver) { mutableStateOf<Note?>(null) }
+    val notes by remember(book.id) { app.db.notes().of(book.id) }.collectAsStateWithLifecycle(emptyList())
+    BackHandler(selection != null || writing) { if (selection != null) selection = null else writing = false }
+
     val printed = remember(book.id) { PrintedPages(app, app.library.source(book), app.library.recognised(book.id)) }
     DisposableEffect(printed) { onDispose { app.scope.launch { printed.close() } } }
-    suspend fun boxesOf(at: Position, end: Int): List<PageBox> = withContext(Dispatchers.Default) {
-        val block = open.content.chapters.getOrNull(at.chapter)?.blocks?.getOrNull(at.block)
-        val first = block?.page ?: return@withContext emptyList()
-        PageMatch.locate(first, block.text, at.offset.coerceAtMost(block.text.length), end.coerceAtMost(block.text.length), printed::text)
-    }
+    suspend fun boxesOf(at: Position, end: Int): List<PageBox> = boxesOf(open.content, printed, Selection(at, at.copy(offset = end)))
     val spoken by produceState(emptyList<PageBox>(), voice?.position, voiceActive, open) {
         value = if (voice != null && voiceActive) boxesOf(voice.position, voice.segment.end) else emptyList()
     }
     val matched by produceState(emptyList<PageBox>(), hit, open) { value = hit?.let { boxesOf(it.at, it.end) }.orEmpty() }
+    val chosen by produceState(emptyList<PageBox>(), selection, open) { value = selection?.let { boxesOf(open.content, printed, it) }.orEmpty() }
+    val known = remember(open) { HashMap<String, List<PageBox>>() }
+    val marks by produceState(emptyMap<Int, List<PageMark>>(), notes, open) {
+        if (!book.hasText) return@produceState
+        val found = ArrayList<PageMark>()
+        val near = pageOf(open.content, true, place.position)
+        // The pages being looked at first, then the rest of the book.
+        for (n in notes.filter { it.kind != NoteKind.BOOKMARK }.sortedBy { abs(pageOf(open.content, true, it.position) - near) }) {
+            val key = "${n.uid}.${n.position}.${n.endBlock}.${n.end}"
+            val old = known[key]
+            found += (old ?: boxesOf(open.content, printed, n.selection()).also { known[key] = it }).map { PageMark(it, n) }
+            if (old == null) value = found.groupBy { it.box.page }
+        }
+        value = found.groupBy { it.box.page }
+    }
+    val words = remember(open) { mutableStateMapOf<Int, PageWords>() }
+    val common by produceState(Crop(), settings.trimPages, cache) {
+        value = Crop()
+        // A sample from all over the book, without its cover.
+        if (settings.trimPages) value = Margins.common((1..14).map { (count - 1L) * it / 14 }.distinct().mapNotNull { cache.content(it.toInt()) })
+    }
+    val shown = remember { HashMap<Int, Shown>() }
+    val root = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    var placed by remember { mutableIntStateOf(0) }
 
     /** Brings a place on a page to the upper third of the screen, unless it is in good view already. */
     suspend fun bring(target: Int, top: Float) {
         moving = true
         try {
-            if (list.layoutInfo.visibleItemsInfo.none { it.index == target }) list.scrollToItem(target.coerceIn(0, count - 1))
-            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target } ?: return
+            val row = (target / across).coerceIn(0, (count - 1) / across)
+            if (list.layoutInfo.visibleItemsInfo.none { it.index == row }) list.scrollToItem(row)
+            val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return
             val screen = list.layoutInfo.viewportSize.height
             val y = item.offset + item.size * top
             if (y < screen * 0.12f || y > screen * 0.62f) list.animateScrollBy(y - screen * 0.3f)
@@ -160,15 +290,16 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
         }
     }
     LaunchedEffect(spoken, voice?.position, follow) {
-        if (voice == null || !voiceActive || !follow) return@LaunchedEffect
+        if (voice == null || !voiceActive || !follow || writing) return@LaunchedEffect
         place.put(voice.position, kept = false)
         spoken.firstOrNull()?.let { bring(it.page, it.top) }
     }
     LaunchedEffect(matched) { matched.firstOrNull()?.let { bring(it.page, it.top) } }
+    LaunchedEffect(goTo) { goTo?.to?.let { follow = false; place.jump(it, remember = !voiceNow); bring(pageOf(open.content, book.hasText, it), 0f) } }
 
-    fun save() = app.keep(book, place, endOf(open.content, book.hasText).takeIf { page >= count - 1 })
+    fun save() = app.keep(book, place, endOf(open.content, book.hasText).takeIf { page + across > count - 1 })
     fun showText() {
-        if (page != pageOf(open.content, book.hasText, place.position)) place.put(positionOf(open.content, book.hasText, page), kept = !voiceNow)
+        if (page != pageOf(open.content, book.hasText, place.position) / across * across) place.put(positionOf(open.content, book.hasText, page), kept = !voiceNow)
         save()
         onText?.invoke()
     }
@@ -182,42 +313,85 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
         }
         snapshotFlow { Triple(place.position, place.kept, page) }.debounce(600).collect { save() }
     }
-    KeepScreenOn(page)
+    KeepScreenOn(page to boards.last?.items)
     val saveNow by rememberUpdatedState(::save)
     DisposableEffect(Unit) { onDispose { saveNow() } }
     SystemBars(lightTop = lightApp, lightBottom = voice != null && lightApp)
+
+    // Places on the screen and on the paper.
+    fun pageAt(p: Offset): Shown? {
+        val from = root[0]?.takeIf { it.isAttached } ?: return null
+        return shown.values.filter { it.coordinates.isAttached }.minByOrNull { s -> s.coordinates.localPositionOf(from, p).let { l -> maxOf(-l.y, l.y - s.coordinates.size.height, 0f) + maxOf(-l.x, l.x - s.coordinates.size.width, 0f) } }
+    }
+    fun wordAt(p: Offset): Position? {
+        val s = pageAt(p) ?: return null
+        val local = s.coordinates.localPositionOf(root[0]!!, p)
+        return words[s.page]?.at(s.crop.left + local.x / s.coordinates.size.width * s.crop.width, s.crop.top + local.y / s.coordinates.size.height * s.crop.height)
+    }
+    fun footOf(box: PageBox?, end: Boolean): Offset? {
+        val s = shown[box?.page ?: return null]?.takeIf { it.coordinates.isAttached } ?: return null
+        val x = ((if (end) box.right else box.left) - s.crop.left) / s.crop.width * s.coordinates.size.width
+        return root[0]?.takeIf { it.isAttached }?.localPositionOf(s.coordinates, Offset(x, (box.bottom - s.crop.top) / s.crop.height * s.coordinates.size.height))
+    }
+    fun quoteOf(part: Selection) = open.content.chapters[part.from.chapter].blocks.let { blocks ->
+        (part.from.block..part.to.block).filter { blocks[it].isVisible }.mapNotNull { b -> part.rangeIn(b, blocks[b].text.length)?.let { blocks[b].text.substring(it) } }.joinToString("\n")
+    }
+    fun note(part: Selection, kind: NoteKind, color: Int, style: MarkStyle) = Note(
+        bookId = book.id, kind = kind, chapter = part.from.chapter, block = part.from.block, start = part.from.offset, endBlock = part.to.block, end = part.to.offset,
+        quote = quoteOf(part), color = color, createdAt = System.currentTimeMillis(), style = style.ordinal,
+    )
+    /** A marker drawn along printed words marks exactly those; elsewhere it stays a stroke. */
+    fun marked(stroke: InkStroke, board: InkBoard, onPage: Int, ratio: Float) {
+        val p = stroke.points
+        fun at(i: Int) = words[onPage]?.at(p.x(i) / Ink.PAGE, p.y(i) / Ink.PAGE / ratio)
+        val steep = stroke.bounds.height > 160 && stroke.bounds.width < stroke.bounds.height / 3
+        val a = at(0); val b = at(p.size - 1)
+        if (a == null || b == null || a.chapter != b.chapter || steep || stroke.bounds.width < 12) { board.add(stroke); return }
+        fun word(q: Position) = Words.around(open.content.chapters[q.chapter].blocks[q.block].text, q.offset).let { (s, e) -> Selection(q.copy(offset = s), q.copy(offset = e)) }
+        val (first, second) = if (a <= b) word(a) to word(b) else word(b) to word(a)
+        val color = highlightColors.indices.minBy { i -> highlightColors[i].let { c -> val m = Color(stroke.color); abs(c.red - m.red) + abs(c.green - m.green) + abs(c.blue - m.blue) } }
+        app.scope.launch { app.library.addNote(note(Selection(first.from, second.to), NoteKind.HIGHLIGHT, color, MarkStyle.MARKER)) }
+    }
+    val marksNow by rememberUpdatedState(marks)
+    val chosenNow by rememberUpdatedState(chosen)
+    val select = SelectHost(
+        at = ::wordAt, text = { open.content.chapters[it.chapter].blocks[it.block].text }, selection = { selection }, onSelect = { hit = null; selection = it },
+        ends = { placed; list.firstVisibleItemScrollOffset; footOf(chosenNow.firstOrNull(), false) to footOf(chosenNow.lastOrNull(), true) },
+        onTap = { p ->
+            val s = pageAt(p)
+            val local = s?.coordinates?.localPositionOf(root[0]!!, p)
+            val mark = if (s == null || local == null) null else {
+                val x = s.crop.left + local.x / s.coordinates.size.width * s.crop.width; val y = s.crop.top + local.y / s.coordinates.size.height * s.crop.height
+                marksNow[s.page]?.firstOrNull { x in it.box.left..it.box.right && y in it.box.top..it.box.bottom }
+            }
+            hit = null
+            if (selection != null) selection = null else if (mark != null) noting = mark.note
+        },
+        scrollBy = { list.dispatchRawDelta(it) }, fingerSelects = { !(writing && tools.finger) && book.hasText },
+    )
+    val selectNow by rememberUpdatedState(select)
+    fun openLink(link: BookLink) { if (link.book == book.fingerprint) scope.launch { bring(pageOf(open.content, book.hasText, link.position), 0f) } else scope.launch { app.db.books().byFingerprint(link.book)?.let { nav.reader(it.id, link.position) } ?: message("„${link.title}” nu este pe acest dispozitiv.") } }
+    fun crop(area: Area, onPage: Int) = app.scope.launch {
+        tools.tool = Tool.PEN
+        val picture = withContext(Dispatchers.IO) { runCatching { PdfExtractor.render(app.library.source(book), onPage, 1800) }.getOrNull() } ?: return@launch
+        val scale = picture.width / Ink.PAGE
+        val x = (area.left * scale).toInt().coerceIn(0, picture.width - 2); val y = (area.top * scale).toInt().coerceIn(0, picture.height - 2)
+        val part = Bitmap.createBitmap(picture, x, y, (area.width * scale).toInt().coerceIn(1, picture.width - x), (area.height * scale).toInt().coerceIn(1, picture.height - y))
+        app.notebooks.clipPicture(app.notebooks.of(book), part, BookLink(book.fingerprint, positionOf(open.content, book.hasText, onPage), book.title))
+        message("Decupajul este în caietul cărții.")
+    }
+
     val voiceColor = Color(0xFFF2BC4B).copy(alpha = 0.6f)
     val hitColor = Color(0xFF6FBF9B).copy(alpha = 0.6f)
+    val chosenColor = Color(0xFF7FB2E5).copy(alpha = 0.6f)
+    val accent = Color(0xFF1C5A47)
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color(0xFF3A413D)).pointerInput(Unit) {
-            awaitEachGesture {
-                var previous: Offset? = null
-                do {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.changes.count { it.pressed } > 1) {
-                        val now = event.calculateCentroid(useCurrent = true)
-                        val before = previous ?: now
-                        val next = (zoom * event.calculateZoom()).coerceIn(1f, 3f)
-                        val factor = if (zoom == 0f) 1f else next / zoom
-                        val viewport = size.width.toFloat()
-                        left = zoomed(left, before.x, now.x, factor).coerceIn(0f, (viewport * next - viewport).coerceAtLeast(0f))
-                        val top = 84.dp.toPx()
-                        val hit = list.layoutInfo.visibleItemsInfo.firstOrNull { before.y >= it.offset && before.y < it.offset + it.size }
-                        if (hit != null && factor != 1f) {
-                            val yInItem = before.y - hit.offset
-                            list.requestScrollToItem(hit.index, (yInItem * factor - (now.y - top)).roundToInt())
-                        }
-                        zoom = next
-                        previous = now
-                        event.changes.forEach { it.consume() }
-                    }
-                } while (event.changes.any { it.pressed })
-            }
-        },
+        Modifier.fillMaxSize().background(Color(0xFF3A413D)),
     ) {
         val width = maxWidth * zoom
-        val pixels = with(LocalDensity.current) { (maxWidth * if (zoom > 1.4f) 2f else 1f).roundToPx() }.coerceAtMost(2400)
+        val side = maxWidth > 700.dp
+        val pixels = with(LocalDensity.current) { (maxWidth / across * if (zoom > 1.4f) 2f else 1f).roundToPx() }.coerceAtMost(2600)
         val viewport = constraints.maxWidth.toFloat()
         val maxLeft = (viewport * zoom - viewport).coerceAtLeast(0f)
         val pan = rememberScrollableState { delta ->
@@ -226,52 +400,161 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
             left = next
             consumed
         }
-        Box(Modifier.fillMaxSize().navigationBarsPadding().scrollable(pan, Orientation.Horizontal)) {
+
+        @Composable
+        fun PrintedPage(i: Int, modifier: Modifier) {
+            val image = produceState<Bitmap?>(null, i, pixels) { value = cache.get(i, pixels) ?: value }.value
+            val crop by produceState(common, i, common) { value = if (common == Crop()) common else Margins.of(common, cache.content(i)) }
+            if (image == null) { Box(modifier.aspectRatio(0.7f).background(Color.White)); return }
+            LaunchedEffect(i, open) { if (book.hasText && i !in words) withContext(Dispatchers.Default) { PageMatch.words(open.content, i, printed::text) }?.let { words[i] = it } }
+            val board = boards.of(i)
+            DisposableEffect(i) { onDispose { shown.remove(i) } }
+            val ratio = image.height.toFloat() / image.width
+            val picture = remember(image) { image.asImageBitmap() }
+            val size = remember { arrayOf(IntSize.Zero) }
+            val cut by rememberUpdatedState(crop)
+            fun unit() = size[0].width / cut.width / Ink.PAGE
+            val input = if (board == null) Modifier else {
+                val host = remember(board) {
+                    InkHost(
+                        tools, board, unit = ::unit, toPage = { p -> Offset(p.x / unit() + cut.left * Ink.PAGE, p.y / unit() + cut.top * Ink.PAGE * ratio) }, link = { app.heardNow() },
+                        fingerAllowed = { writing }, onText = { p -> editing = board to TextEditing(p, Ink.at(board.items, p.x, p.y, 0f) as? InkText) },
+                        onMark = { stroke -> marked(stroke, board, i, ratio) }, onCrop = { area -> crop(area, i) },
+                    )
+                }
+                Modifier.inkInput(host)
+            }
+            Box(
+                modifier.aspectRatio(crop.width / (crop.height * ratio)).clipToBounds().onSizeChanged { size[0] = it }
+                    .onGloballyPositioned { shown[i] = Shown(i, it, crop); placed++ }.then(input)
+                    .semantics { contentDescription = "Pagina ${i + 1}" }.drawBehind {
+                        val wide = this.size.width / crop.width
+                        val high = this.size.height / crop.height
+                        val x = -crop.left * wide; val y = -crop.top * high
+                        drawImage(picture, dstOffset = IntOffset(x.roundToInt(), y.roundToInt()), dstSize = IntSize(wide.roundToInt(), high.roundToInt()), filterQuality = FilterQuality.Medium)
+                        fun area(box: PageBox) = Offset(x + box.left * wide, y + box.top * high) to Size((box.right - box.left) * wide, (box.bottom - box.top) * high)
+                        // Like a highlighter pen: the letters stay dark under the colour.
+                        fun mark(box: PageBox, color: Color) = area(box).let { (at, s) -> drawRect(color, at, s, blendMode = BlendMode.Multiply) }
+                        marks[i]?.forEach { m ->
+                            val color = highlightColors[m.note.color.coerceIn(highlightColors.indices)]
+                            if (m.note.mark == MarkStyle.MARKER) mark(m.box, color.copy(alpha = 0.6f))
+                            else area(m.box).let { (at, s) -> drawRect(color, at + Offset(0f, s.height * if (m.note.mark == MarkStyle.UNDERLINE) 0.94f else 0.5f), Size(s.width, (s.height * 0.09f).coerceAtLeast(2f))) }
+                        }
+                        matched.forEach { if (it.page == i) mark(it, hitColor) }
+                        spoken.forEach { if (it.page == i) mark(it, voiceColor) }
+                        chosen.forEach { if (it.page == i) mark(it, chosenColor) }
+                        if (board != null) {
+                            onPage(x, y, wide / Ink.PAGE) { app.painter.draw(it, board.items) }
+                            drawAtWork(board, app.painter, x, y, wide / Ink.PAGE, accent)
+                        }
+                    },
+            )
+        }
+
+        // Only the pages: the bars above and below them must answer even right after the pen.
+        Box(
+            Modifier.fillMaxSize().onGloballyPositioned { root[0] = it }.palmGuard(tools).pointerInput(list) {
+            awaitEachGesture {
+                var previous: Offset? = null
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.count { it.pressed && it.type == PointerType.Touch && !it.isConsumed } > 1) {
+                        val now = event.calculateCentroid(useCurrent = true)
+                        val before = previous ?: now
+                        val next = (zoom * event.calculateZoom()).coerceIn(1f, 4f)
+                        val factor = if (zoom == 0f) 1f else next / zoom
+                        val viewport = size.width.toFloat()
+                        left = zoomed(left, before.x, now.x, factor).coerceIn(0f, (viewport * next - viewport).coerceAtLeast(0f))
+                        val top = 84.dp.toPx()
+                        val under = list.layoutInfo.visibleItemsInfo.firstOrNull { before.y - top >= it.offset && before.y - top < it.offset + it.size }
+                        if (under != null) {
+                            val yInItem = before.y - top - under.offset
+                            list.requestScrollToItem(under.index, (yInItem * factor - (now.y - top)).roundToInt())
+                        }
+                        zoom = next
+                        previous = now
+                        event.changes.forEach { it.consume() }
+                    } else previous = null
+                } while (event.changes.any { it.pressed })
+            }
+        }.selectText(open) { selectNow }.navigationBarsPadding().scrollable(pan, Orientation.Horizontal),
+        ) {
             LazyColumn(
                 Modifier.width(width).offset { IntOffset(-left.roundToInt(), 0) }, list,
-                contentPadding = PaddingValues(top = 84.dp, bottom = if (book.hasText) 120.dp else 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(top = 84.dp, bottom = if (book.hasText || writing) 130.dp else 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(count) { i ->
-                    val image = produceState<Bitmap?>(null, i, pixels) { value = cache.get(i, pixels) ?: value }.value
-                    if (image == null) Box(Modifier.fillMaxWidth().aspectRatio(0.7f).background(Color.White))
-                    else Image(
-                        image.asImageBitmap(), "Pagina ${i + 1}",
-                        Modifier.fillMaxWidth().drawWithContent {
-                            drawContent()
-                            // Like a highlighter pen: the letters stay dark under the colour.
-                            fun mark(box: PageBox, color: Color) = drawRect(
-                                color, Offset(box.left * size.width, box.top * size.height), Size((box.right - box.left) * size.width, (box.bottom - box.top) * size.height), blendMode = BlendMode.Multiply,
-                            )
-                            matched.forEach { if (it.page == i) mark(it, hitColor) }
-                            spoken.forEach { if (it.page == i) mark(it, voiceColor) }
-                        },
-                        contentScale = ContentScale.FillWidth,
-                    )
+                items((count + across - 1) / across) { row ->
+                    if (across == 1) PrintedPage(row, Modifier.fillMaxWidth())
+                    else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (i in row * across until (row + 1) * across) if (i < count) key(i) { PrintedPage(i, Modifier.weight(1f)) } else Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
+        if (selection != null) SelectionKnobs(accent) { selectNow.ends() }
         ReaderBar(nav) {
-            Text("Pagina ${page + 1} din $count", Modifier.weight(1f).padding(vertical = 14.dp), style = MaterialTheme.typography.titleSmall)
-            if (book.hasText) IconButton({ searching = true }) { Icon(Icons.Rounded.Search, "Caută în carte") }
+            Text("${page + 1} din $count", Modifier.weight(1f).padding(vertical = 14.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            IconToggleButton(writing, { writing = it }) { Icon(Icons.Rounded.Edit, "Scrie pe pagină") }
+            IconButton(onNotebook) { Icon(Icons.Rounded.Draw, "Caietul cărții") }
+            if (book.hasText) IconButton({ sheet = "search" }) { Icon(Icons.Rounded.Search, "Caută în carte") }
+            IconButton({ sheet = "pages" }) { Icon(Icons.Rounded.Crop, "Aspectul paginilor") }
             onText?.let { IconButton({ showText() }) { Icon(Icons.AutoMirrored.Rounded.Article, "Vezi ca text") } }
         }
-        if (book.hasText) Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (voiceActive && !follow) Button(
-                { follow = true }, Modifier.padding(bottom = 10.dp), colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary),
-            ) { Text("Revino la voce") }
-            if (voice != null) ReaderPlayer(book.id, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }) { save(); follow = true; app.player.toggle() }
-            else ListenButton {
-                follow = true
-                val here = place.position
-                app.player.play(book, if (pageOf(open.content, true, here) == page) here else positionOf(open.content, true, page))
+        val picked = boards.of(page)?.takeIf { it.chosen.isNotEmpty() } ?: boards.chosen()
+        if (picked != null) {
+            val things = picked.selection
+            val link = things.firstNotNullOfOrNull { it.link }
+            ChosenBar(
+                tools, picked, Modifier.align(Alignment.TopCenter).padding(top = 100.dp), onCopy = { InkClipboard.items = things; message("Copiat. Îl poți lipi pe orice foaie sau pagină.") },
+                onRead = { readInk(picked) }.takeIf { things.any { it is InkStroke } }, onEdit = (things.singleOrNull() as? InkText)?.let { t -> { editing = picked to TextEditing(Offset(t.x, t.y), t) } },
+                onListen = link?.let { l -> { scope.launch { app.db.books().byFingerprint(l.book)?.let { app.player.play(it, l.position) } }; Unit } }, onOpen = link?.takeIf { it.book != book.fingerprint }?.let { l -> { openLink(l) } },
+            )
+        }
+        val part = selection
+        if (writing && part == null) InkBar(
+            tools, boards.last ?: boards.of(page), side,
+            listOfNotNull(
+                InkExtra("Decupează în caiet", Icons.Rounded.Crop) { tools.tool = Tool.CROP; message("Trage un dreptunghi peste ce vrei să decupezi.") },
+                InkExtra("Lipește ce ai copiat", Icons.Rounded.ContentPaste) {
+                    boards.of(page)?.let { b -> val copies = Ink.freshCopy(InkClipboard.items, 30f, 30f); b.commit(b.items + copies); tools.tool = Tool.LASSO; b.chosen = copies.map { it.id }.toSet() }
+                }.takeIf { InkClipboard.items.isNotEmpty() },
+            ),
+            Modifier.align(if (side) Alignment.CenterEnd else Alignment.BottomCenter).navigationBarsPadding().padding(10.dp).padding(bottom = if (voice != null && !side) 76.dp else 0.dp), onClose = { writing = false },
+        )
+        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (part != null) {
+                fun done(action: () -> Unit) = { action(); selection = null }
+                SelectionBar(
+                    settings, silenced = false,
+                    SelectionActions(
+                        onClose = done {}, onColor = { c, style -> app.scope.launch { app.library.addNote(note(part, NoteKind.HIGHLIGHT, c, style)) }; selection = null },
+                        onNote = done { noting = note(part, NoteKind.NOTE, settings.lastColor, MarkStyle.MARKER) }, onClip = done { app.clip(book, quoteOf(part), part.from) { message("Pus în caietul cărții.") } }, onCorrect = null,
+                        onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Citat", quoteOf(part)))) } }, onListen = done { follow = true; app.player.play(book, part.from) }, onSilence = null,
+                    ),
+                )
+            } else if (book.hasText) {
+                if (voiceActive && !follow && !writing) Button(
+                    { follow = true }, Modifier.padding(bottom = 10.dp), colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary),
+                ) { Text("Revino la voce") }
+                if (voice != null) ReaderPlayer(book.id, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }) { save(); follow = true; app.player.toggle() }
+                else if (!writing) ListenButton {
+                    follow = true
+                    val here = place.position
+                    app.player.play(book, if (pageOf(open.content, true, here) == page) here else positionOf(open.content, true, page))
+                }
             }
         }
     }
-    if (searching) SearchSheet(open, { searching = false }) { found ->
-        searching = false
-        follow = false
-        hit = found
-        place.jump(found.at, remember = !voiceNow)
-        scope.launch { bring(pageOf(open.content, true, found.at).coerceIn(0, count - 1), 0f) }
+    when (sheet) {
+        "search" -> SearchSheet(open, { sheet = null }) { found ->
+            sheet = null
+            follow = false
+            hit = found
+            place.jump(found.at, remember = !voiceNow)
+            scope.launch { bring(pageOf(open.content, true, found.at).coerceIn(0, count - 1), 0f) }
+        }
+        "pages" -> TextSheet(settings, pages = true) { sheet = null }
     }
+    noting?.let { n -> NoteDialog(n, settings) { noting = null } }
+    editing?.let { (board, e) -> TextBoxDialog(e, tools, board) { editing = null } }
 }

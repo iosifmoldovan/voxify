@@ -10,9 +10,11 @@ The interface is in Romanian. Books can be in Romanian or English.
 - **Audiobooks**: imports MP3, M4B, M4A and other recordings. Files of one album become one book; chapter marks inside a file are read.
 - **Clean text**: page numbers, running headers, footnotes, contents, imprint and bibliography are recognised and not read aloud. Every skipped passage is listed in the app and can be put back.
 - **Listening**: natural Google voices (Chirp 3 HD), which can be compared on a passage of the book, or the phone's own voice, own pronunciations for names, chapters, a speed for each book, skips of 10, 15 or 30 seconds, a sleep timer that can be extended and helps to find the place again, lock screen and headset controls. Chapters can be recorded in advance for use without internet.
-- **Reading**: fonts, sizes and paper colours, plus the original pages of a PDF, with the sentence being spoken marked on them. Mistakes in the text can be corrected.
-- **Notes**: highlights, notes and bookmarks, also while listening, with export.
-- **Backup**: notes, progress and plans saved to a file and brought back, matched to books by the content of their file.
+- **Reading**: scrolled or in pages that are turned, two at a time on wide screens; fonts, sizes and paper colours. The original pages of a PDF can be shown without their white margins, with the sentence being spoken marked on them. Mistakes in the text can be corrected.
+- **Highlights and notes**: any words, chosen with a finger or drawn over with a pen, as marker, underline or strikethrough, in six colours that can be named, with notes and tags. The same highlight shows in the text and on the PDF page. Export to Word, Markdown, or a copy of the PDF with everything on it.
+- **Handwriting**: pen, pencil and marker that feel the pressure, erasers for whole strokes or parts, straightened shapes, a ruler, lasso, pictures and typed text, on PDF pages and in notebooks with blank, lined, squared or dotted sheets. The pen writes while the hand rests and a finger moves the page. Clippings from a book keep the way back to their place, and strokes remember what the voice was reading. Handwriting can be searched and turned into text on the device, after one download.
+- **Tablets**: side navigation, and the book beside its notebook.
+- **Backup and sync**: notes, notebooks, handwriting, progress and plans saved to a file and brought back, or kept the same on several devices through one file, for example in Google Drive. Books are matched by the content of their file and are not in it.
 - **Reading plan**: by finish date or minutes per day, with a daily reminder.
 
 Books protected by DRM and Kindle files cannot be opened. The text of scanned PDFs, and of scanned pages inside other PDFs, is recognised on the phone after they are added.

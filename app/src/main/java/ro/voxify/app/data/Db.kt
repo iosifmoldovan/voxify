@@ -17,6 +17,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
+import java.util.UUID
 import ro.voxify.core.Goal
 import ro.voxify.core.Lang
 import ro.voxify.core.Position
@@ -59,6 +60,8 @@ data class Book(
 }
 
 enum class NoteKind { HIGHLIGHT, NOTE, BOOKMARK }
+/** How a passage is marked. Stored by its place in this list, so new ones go last. */
+enum class MarkStyle { MARKER, UNDERLINE, STRIKE }
 
 @Entity(
     tableName = "notes",
@@ -78,9 +81,55 @@ data class Note(
     val text: String = "",
     val color: Int = 0,
     val createdAt: Long,
+    /** The same on every device this note is on. */
+    @ColumnInfo(defaultValue = "") val uid: String = UUID.randomUUID().toString(),
+    @ColumnInfo(defaultValue = "0") val style: Int = 0,
+    /** Separated by commas. */
+    @ColumnInfo(defaultValue = "") val tags: String = "",
+    @ColumnInfo(defaultValue = "0") val updatedAt: Long = createdAt,
 ) {
     val position get() = Position(chapter, block, start)
+    val mark get() = MarkStyle.entries.getOrElse(style) { MarkStyle.MARKER }
+    val tagList get() = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 }
+
+/** What was written by hand over a printed page. An erased page stays as an empty one, so that other devices learn of it. */
+@Entity(tableName = "page_ink", primaryKeys = ["bookId", "page"], foreignKeys = [ForeignKey(Book::class, ["id"], ["bookId"], onDelete = ForeignKey.CASCADE)])
+data class PageInk(val bookId: String, val page: Int, val ink: String, /** The handwriting as text, for searching. */ val words: String = "", val updatedAt: Long)
+
+@Entity(tableName = "notebooks", indices = [Index("uid", unique = true)])
+data class Notebook(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uid: String = UUID.randomUUID().toString(),
+    val title: String,
+    /** The fingerprint of the book it belongs to. */
+    val book: String? = null,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "sheets", foreignKeys = [ForeignKey(Notebook::class, ["id"], ["notebookId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("notebookId"), Index("uid", unique = true)],
+)
+data class Sheet(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uid: String = UUID.randomUUID().toString(),
+    val notebookId: Long,
+    val place: Int,
+    /** Which [ro.voxify.app.ui.SheetPaper]. */
+    val paper: Int = 0,
+    val ink: String = "",
+    val words: String = "",
+    val updatedAt: Long,
+)
+
+/** Something deleted here, so that a shared copy does not bring it back. */
+@Entity(tableName = "gone")
+data class Gone(@PrimaryKey val uid: String, val at: Long)
+
+class SheetInfo(val id: Long, val notebookId: Long, val place: Int, val words: String)
+class PageWritten(val bookId: String, val page: Int, val words: String)
 
 @Entity(tableName = "collections")
 data class Collection(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String)
@@ -133,6 +182,41 @@ interface NoteDao {
     @Insert suspend fun insert(note: Note): Long
     @Update suspend fun update(note: Note)
     @Delete suspend fun delete(note: Note)
+    /** Notes from before they had a name of their own get one that comes out the same on every device. */
+    @Query("UPDATE notes SET uid = (SELECT fingerprint FROM books WHERE books.id = notes.bookId) || '-' || createdAt || '-' || start || '-' || end, updatedAt = createdAt WHERE uid = ''")
+    suspend fun nameOld()
+}
+
+@Dao
+interface InkDao {
+    @Query("SELECT * FROM page_ink") suspend fun pages(): List<PageInk>
+    @Query("SELECT * FROM page_ink WHERE bookId = :bookId") suspend fun pagesOf(bookId: String): List<PageInk>
+    @Query("SELECT bookId, page, words FROM page_ink WHERE ink != ''") fun written(): Flow<List<PageWritten>>
+    @Query("SELECT * FROM page_ink WHERE bookId = :bookId AND page = :page") suspend fun page(bookId: String, page: Int): PageInk?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(ink: PageInk)
+    @Query("UPDATE page_ink SET words = :words WHERE bookId = :bookId AND page = :page AND updatedAt = :of") suspend fun pageWords(bookId: String, page: Int, of: Long, words: String)
+
+    @Query("SELECT * FROM notebooks ORDER BY updatedAt DESC") fun notebooks(): Flow<List<Notebook>>
+    @Query("SELECT * FROM notebooks WHERE id = :id") suspend fun notebook(id: Long): Notebook?
+    @Query("SELECT * FROM notebooks WHERE uid = :uid") suspend fun notebook(uid: String): Notebook?
+    @Insert suspend fun insert(notebook: Notebook): Long
+    @Update suspend fun update(notebook: Notebook)
+    @Query("UPDATE notebooks SET updatedAt = :at WHERE id = :id") suspend fun touch(id: Long, at: Long)
+    @Delete suspend fun delete(notebook: Notebook)
+
+    @Query("SELECT id, notebookId, place, words FROM sheets ORDER BY place, id") fun sheets(): Flow<List<SheetInfo>>
+    @Query("SELECT * FROM sheets WHERE notebookId = :notebookId ORDER BY place, id") suspend fun sheetsOf(notebookId: Long): List<Sheet>
+    @Query("SELECT * FROM sheets WHERE id = :id") suspend fun sheet(id: Long): Sheet?
+    @Query("SELECT * FROM sheets WHERE id = :id") fun watch(id: Long): Flow<Sheet?>
+    @Query("SELECT * FROM sheets WHERE uid = :uid") suspend fun sheet(uid: String): Sheet?
+    @Insert suspend fun insert(sheet: Sheet): Long
+    @Update suspend fun update(sheet: Sheet)
+    @Query("UPDATE sheets SET ink = :ink, words = '', updatedAt = :at WHERE id = :id") suspend fun write(id: Long, ink: String, at: Long)
+    @Query("UPDATE sheets SET words = :words WHERE id = :id AND updatedAt = :of") suspend fun sheetWords(id: Long, of: Long, words: String)
+    @Delete suspend fun delete(sheet: Sheet)
+
+    @Query("SELECT * FROM gone") suspend fun gone(): List<Gone>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(gone: Gone)
 }
 
 @Dao
@@ -165,12 +249,13 @@ interface DayDao {
 }
 
 @Database(
-    entities = [Book::class, Note::class, DayLog::class, Collection::class, CollectionBook::class], version = 2,
-    autoMigrations = [AutoMigration(1, 2)],
+    entities = [Book::class, Note::class, DayLog::class, Collection::class, CollectionBook::class, PageInk::class, Notebook::class, Sheet::class, Gone::class], version = 3,
+    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3)],
 )
 abstract class VoxifyDb : RoomDatabase() {
     abstract fun books(): BookDao
     abstract fun notes(): NoteDao
     abstract fun days(): DayDao
     abstract fun collections(): CollectionDao
+    abstract fun ink(): InkDao
 }

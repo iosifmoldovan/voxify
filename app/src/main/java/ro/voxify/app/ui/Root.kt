@@ -1,5 +1,12 @@
 package ro.voxify.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +80,9 @@ private val tabs = listOf(
 fun NavHostController.reader(id: String, at: Position? = null) =
     navigate("read/$id" + (at?.let { "?at=${it.chapter}.${it.block}.${it.offset}" } ?: "")) { launchSingleTop = true }
 
+/** Opens a printed page of a book as it is, for what is written on it. */
+fun NavHostController.pages(id: String, page: Int) = navigate("read/$id?page=$page") { launchSingleTop = true }
+
 @Composable
 fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotifications: () -> Unit) {
     val dark = isDark(settings.appearance)
@@ -85,6 +95,9 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
         val route = nav.currentBackStackEntryAsState().value?.destination?.route
         val message: (String) -> Unit = remember { { text -> scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } } }
         SystemBars(!dark)
+        // Tablets, and phones lying down, have more room at the side than below.
+        val wide = LocalConfiguration.current.screenWidthDp >= 600
+        fun open(tab: Tab) = nav.navigate(tab.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
 
         LaunchedEffect(openPlayer.value, now?.bookId) {
             if (openPlayer.value && now != null) {
@@ -104,19 +117,26 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
         }
 
         CompositionLocalProvider(LocalMessage provides message) {
+            Row {
+            if (wide && tabs.any { it.route == route }) NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                    tabs.forEach { tab -> NavigationRailItem(route == tab.route, { open(tab) }, { Icon(tab.icon, null) }, Modifier.testTag("tab-${tab.route}"), label = { Text(tab.label) }) }
+                }
+            }
             Scaffold(
+                Modifier.weight(1f),
                 snackbarHost = { SnackbarHost(snackbar) },
                 bottomBar = {
                     val onTab = tabs.any { it.route == route }
                     Column {
                         AnimatedVisibility(now != null && (onTab || route == "settings" || route?.startsWith("book/") == true)) {
-                            now?.let { n -> MiniPlayer(n, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = !onTab) }
+                            now?.let { n -> MiniPlayer(n, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = !onTab || wide) }
                         }
-                        if (onTab) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        if (onTab && !wide) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                             tabs.forEach { tab ->
                                 NavigationBarItem(
                                     selected = route == tab.route,
-                                    onClick = { nav.navigate(tab.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
+                                    onClick = { open(tab) },
                                     modifier = Modifier.testTag("tab-${tab.route}"), icon = { Icon(tab.icon, null) }, label = { Text(tab.label) },
                                 )
                             }
@@ -128,7 +148,7 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                     composable("home") { ScreenPad(padding) { HomeScreen(nav, settings, padding) } }
                     composable("library") { ScreenPad(padding) { LibraryScreen(nav, settings, padding) } }
                     composable("plan") { ScreenPad(padding) { PlanScreen(nav, settings, padding, askNotifications) } }
-                    composable("notes") { ScreenPad(padding) { NotesScreen(nav, padding) } }
+                    composable("notes") { ScreenPad(padding) { NotesScreen(nav, settings, padding) } }
                     composable("settings") { ScreenPad(padding) { SettingsScreen(nav, settings, padding) } }
                     composable("book/{id}") { ScreenPad(padding) { BookScreen(it.arguments!!.getString("id")!!, nav, settings, padding) } }
                     composable("skipped/{id}") {
@@ -136,9 +156,12 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                             SkippedScreen(it.arguments!!.getString("id")!!, nav)
                         }
                     }
-                    composable("read/{id}?at={at}") { entry ->
+                    composable("read/{id}?at={at}&page={page}") { entry ->
                         val at = entry.arguments?.getString("at")?.split('.')?.map { it.toInt() }?.let { (c, b, o) -> Position(c, b, o) }
-                        ReaderScreen(entry.arguments!!.getString("id")!!, at, nav, settings)
+                        ReaderScreen(entry.arguments!!.getString("id")!!, at, nav, settings, entry.arguments?.getString("page")?.toIntOrNull())
+                    }
+                    composable("notebook/{id}?sheet={sheet}") { entry ->
+                        SheetScreen(entry.arguments!!.getString("id")!!.toLong(), entry.arguments?.getString("sheet")?.toLongOrNull(), nav, settings)
                     }
                     composable("voices?book={book}") {
                         Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {
@@ -147,6 +170,7 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                     }
                     composable("player") { PlayerScreen(nav, settings) }
                 }
+            }
             }
         }
     }

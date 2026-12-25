@@ -1,5 +1,12 @@
 package ro.voxify.app
 
+import ro.voxify.app.data.Notebook
+import ro.voxify.app.data.PageInk
+import ro.voxify.app.data.Sheet
+import ro.voxify.core.Ink
+import ro.voxify.core.InkPoints
+import ro.voxify.core.InkStroke
+import ro.voxify.core.Pen
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.room.Room
@@ -267,5 +274,41 @@ class LibraryTest {
         Library(context, world.db, world.scope)
         waitUntil("the clean-up") { !leftover.exists() }
         assertTrue(world.library.source(book).exists())
+    }
+
+    @Test fun `two devices share one file`() {
+        val text = "Prima propoziție a cărții este aceasta.\n\nA doua propoziție vine imediat după ea."
+        val meeting = Uri.fromFile(File(context.cacheDir, "sync.json").apply { writeText("") })
+        val phone = World(); val tablet = World()
+        val a = phone.book(phone.text("s.txt", text)); val b = tablet.book(tablet.text("s.txt", text))
+        fun note(id: String, quote: String) = Note(bookId = id, kind = NoteKind.HIGHLIGHT, chapter = 0, block = 0, start = 0, endBlock = 0, end = 5, quote = quote, createdAt = System.currentTimeMillis())
+        fun World.meet() = assertTrue(run { library.share(meeting) })
+        fun World.quotes() = run { library.notes.first() }.map { it.quote }.toSet()
+        fun stroke() = InkStroke(pen = Pen.PEN, color = 1, width = 3f, points = InkPoints(floatArrayOf(1f, 1f, 0.5f, 9f, 9f, 0.5f)))
+        val book = phone.run { phone.db.ink().insert(Notebook(title = "Schițe", createdAt = 5, updatedAt = 5)) }
+        phone.run {
+            phone.library.addNote(note(a.id, "telefon"))
+            phone.db.ink().insert(Sheet(notebookId = book, place = 0, ink = Ink.encode(listOf(stroke())), updatedAt = 5))
+            phone.db.ink().put(PageInk(a.id, 3, Ink.encode(listOf(stroke())), "cuvinte", 5))
+        }
+        tablet.run { tablet.library.addNote(note(b.id, "tableta")) }
+        phone.meet(); tablet.meet(); phone.meet()
+        assertEquals(setOf("telefon", "tableta"), phone.quotes())
+        assertEquals(phone.quotes(), tablet.quotes())
+        assertEquals("cuvinte", tablet.run { tablet.db.ink().page(b.id, 3) }!!.words)
+        val copy = tablet.run { tablet.db.ink().notebooks().first() }.single()
+        assertEquals(1, Ink.decode(tablet.run { tablet.db.ink().sheetsOf(copy.id) }.single().ink)!!.size)
+
+        // What one deletes or changes, the other does too, and nothing comes back.
+        Thread.sleep(5)
+        tablet.run { tablet.library.deleteNote(tablet.library.notes.first().first { it.quote == "telefon" }); tablet.library.updateNote(tablet.library.notes.first().single().copy(text = "schimbat")) }
+        tablet.meet(); phone.meet(); tablet.meet()
+        assertEquals(setOf("tableta"), phone.quotes())
+        assertEquals("schimbat", phone.run { phone.library.notes.first() }.single().text)
+        assertEquals(setOf("tableta"), tablet.quotes())
+        // A file of something else is left alone.
+        val other = File(context.cacheDir, "alt.json").apply { writeText("{\"a\":1}") }
+        assertFalse(phone.run { phone.library.share(Uri.fromFile(other)) })
+        assertEquals("{\"a\":1}", other.readText())
     }
 }

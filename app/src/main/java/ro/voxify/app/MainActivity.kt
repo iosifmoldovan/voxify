@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,7 +18,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.launch
 import ro.voxify.app.player.PlaybackService
+import ro.voxify.app.ui.PenButton
 import ro.voxify.app.ui.VoxifyRoot
 
 class MainActivity : ComponentActivity() {
@@ -35,8 +38,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** With their side button held, Samsung pens report touches under numbers of their own. Here they become ordinary ones. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val usual = when (event.action) {
+            211 -> MotionEvent.ACTION_DOWN
+            212 -> MotionEvent.ACTION_UP
+            213 -> MotionEvent.ACTION_MOVE
+            214 -> MotionEvent.ACTION_CANCEL
+            else -> { PenButton.held = false; return super.dispatchTouchEvent(event) }
+        }
+        PenButton.held = true
+        val copy = MotionEvent.obtain(event).apply { action = usual }
+        return try { super.dispatchTouchEvent(copy) } finally { copy.recycle() }
+    }
+
     override fun onStart() {
         super.onStart()
+        app.scope.launch { app.sync.now() }
         // Staying connected keeps the playback service alive while the app is on screen.
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
     }
@@ -44,6 +62,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         controller?.let(MediaController::releaseFuture)
         controller = null
+        app.scope.launch { app.sync.now() }
         super.onStop()
     }
 

@@ -12,6 +12,9 @@ import platform.CoreGraphics.CGRectMake
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
 
+/** "iPad" or "iPhone", for texts that speak of it. */
+val DEVICE: String = platform.UIKit.UIDevice.currentDevice.model
+
 /** The one window of the app, for the windows of the system that come over it. */
 object Screen {
     var controller: UIViewController? = null

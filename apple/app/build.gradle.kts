@@ -15,9 +15,20 @@ val own = listOf(
     "player/PlayButtonReceiver", "player/PlaybackService", "ui/InkPainter", "ui/WordSheet", "voice/PhoneVoice", "work/Downloads", "work/Reminder", "work/TextScan",
 ).map { "ro/voxify/app/$it.kt" }
 
+/** What the Android app says of a phone, said of the device at hand: "vocea telefonului" is "vocea iPad-ului". */
+val device = "\${ro.voxify.app.apple.DEVICE}"
+val wording = listOf(
+    "Caută „Text în vorbire” în setările telefonului." to "Vocile se descarcă din Setări → Accesibilitate → Conținut citit → Voci.",
+    "Look for “Text-to-speech” in your phone's settings." to "Voices are downloaded in Settings → Accessibility → Spoken Content → Voices.",
+    "de obicei la Google" to "la Apple", "usually to Google" to "to Apple",
+    "Telefonul" to "$device-ul", "telefonului" to "$device-ului", "telefonul" to "$device-ul", "pe telefon" to "pe $device", "\"Phone voice\"" to "\"$device voice\"",
+) + listOf("the", "The", "your", "Your", "this", "as").map { "$it phone" to "$it $device" }
+
 /** The files that are used as they are. They are copied, because the maker of the database reads whole folders. */
 val shared = tasks.register<Sync>("sharedSources") {
     from("../../app/src/main/java") { exclude(own) }
+    filter { line -> if ('"' in line) wording.fold(line) { l, (from, to) -> l.replace(from, to) } else line }
+    inputs.property("wording", wording.toString())
     into(layout.buildDirectory.dir("shared"))
 }
 

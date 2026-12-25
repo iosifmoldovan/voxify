@@ -34,6 +34,6 @@ struct VoxifyMain: App {
 }
 
 struct Screens: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UIViewController { Voxify.shared.controller() }
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
+    func makeUIViewController(context: UIViewControllerRepresentableContext<Screens>) -> UIViewController { Voxify.shared.controller() }
+    func updateUIViewController(_ controller: UIViewController, context: UIViewControllerRepresentableContext<Screens>) {}
 }

@@ -19,6 +19,7 @@ import android.text.TextPaint
 import android.util.LruCache
 import java.io.File
 import kotlin.random.Random
+import ro.voxify.app.tr
 import ro.voxify.core.Ink
 import ro.voxify.core.InkItem
 import ro.voxify.core.InkPicture
@@ -28,7 +29,10 @@ import ro.voxify.core.InkStroke
 import ro.voxify.core.InkText
 import ro.voxify.core.Pen
 
-enum class SheetPaper(val label: String) { BLANK("Goală"), LINES("Linii"), GRID("Pătrățele"), DOTS("Puncte") }
+enum class SheetPaper(private val ro: String, private val en: String) {
+    BLANK("Goală", "Blank"), LINES("Linii", "Lined"), GRID("Pătrățele", "Squared"), DOTS("Puncte", "Dotted");
+    val label get() = tr(ro, en)
+}
 
 /** Draws ink on the screen, in pictures and in PDF files alike. The canvas is scaled so that a page is [Ink.PAGE] wide. */
 class InkPainter(private val picture: (String) -> File, private val flat: Boolean = false) {

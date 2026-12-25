@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import ro.voxify.app.tr
 import ro.voxify.core.Lang
 
 /** No voice can read this book; retrying will not help until the reader changes something. */
@@ -33,7 +34,7 @@ class PhoneVoice(private val context: Context) : OfflineVoice {
     private var ready: Lang? = null
 
     override suspend fun wav(text: String, lang: Lang): ByteArray = lock.withLock {
-        if (text.length > TextToSpeech.getMaxSpeechInputLength()) throw NoVoiceException("Acest pasaj este prea lung pentru vocea telefonului. Sari peste el și apasă play.")
+        if (text.length > TextToSpeech.getMaxSpeechInputLength()) throw NoVoiceException(tr("Acest pasaj este prea lung pentru vocea telefonului. Sari peste el și apasă play.", "This passage is too long for the phone's voice. Skip it and press play."))
         // Starting takes a while, so a skip meanwhile leaves the engine ready for the next passage.
         val tts = engine ?: withContext(NonCancellable) { start().also { engine = it } }
         if (ready != lang) {
@@ -62,7 +63,7 @@ class PhoneVoice(private val context: Context) : OfflineVoice {
         val status = withTimeoutOrNull(START_TIMEOUT_MS) { started.await() }
         if (status != TextToSpeech.SUCCESS) {
             tts.shutdown()
-            throw NoVoiceException("Telefonul nu are un motor de voce pornit. Instalează „Speech Services by Google” din Play Store.")
+            throw NoVoiceException(tr("Telefonul nu are un motor de voce pornit. Instalează „Speech Services by Google” din Play Store.", "The phone has no speech engine turned on. Install “Speech Services by Google” from the Play Store."))
         }
         return tts
     }
@@ -71,8 +72,8 @@ class PhoneVoice(private val context: Context) : OfflineVoice {
         val locale = java.util.Locale.forLanguageTag(lang.tag)
         if (tts.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) {
             throw NoVoiceException(
-                if (lang == Lang.RO) "Vocea în română nu este instalată pe telefon. O poți descărca din Setări → Vocea telefonului."
-                else "Vocea în engleză nu este instalată pe telefon. O poți descărca din Setări → Vocea telefonului.",
+                if (lang == Lang.RO) tr("Vocea în română nu este instalată pe telefon. O poți descărca din Setări → Vocea telefonului.", "The Romanian voice is not installed on this phone. You can download it from Settings → Phone voice.")
+                else tr("Vocea în engleză nu este instalată pe telefon. O poți descărca din Setări → Vocea telefonului.", "The English voice is not installed on this phone. You can download it from Settings → Phone voice."),
             )
         }
         runCatching { tts.voices }.getOrNull().orEmpty()

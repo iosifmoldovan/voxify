@@ -1,5 +1,9 @@
 package ro.voxify.app
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.annotation.RequiresApi
+import android.os.LocaleList
+import android.app.LocaleManager
 import android.Manifest
 import android.content.ComponentName
 import android.content.Intent
@@ -34,8 +38,16 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handle(intent)
         setContent {
             val settings by app.settings.flow.collectAsStateWithLifecycle(null)
+            // Texts made by Android itself, such as calendars, follow the language of the app where Android can do that.
+            settings?.language?.let { language -> LaunchedEffect(language) { if (Build.VERSION.SDK_INT >= 33) tellSystem(language) } }
             settings?.let { VoxifyRoot(it, openPlayer, ::requestNotifications) }
         }
+    }
+
+    @RequiresApi(33)
+    private fun tellSystem(language: AppLanguage) {
+        val wanted = when (language) { AppLanguage.SYSTEM -> LocaleList.getEmptyLocaleList(); AppLanguage.ROMANIAN -> LocaleList.forLanguageTags("ro-RO"); AppLanguage.ENGLISH -> LocaleList.forLanguageTags("en-US") }
+        getSystemService(LocaleManager::class.java)?.let { if (it.applicationLocales != wanted) it.applicationLocales = wanted }
     }
 
     /** With their side button held, Samsung pens report touches under numbers of their own. Here they become ordinary ones. */

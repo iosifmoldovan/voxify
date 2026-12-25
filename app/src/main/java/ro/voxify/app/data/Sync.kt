@@ -7,6 +7,7 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import ro.voxify.app.tr
 
 /**
  * Keeps notes, notebooks and progress the same on several devices through one file that the reader keeps where all of them
@@ -30,13 +31,13 @@ class Sync(private val context: Context, private val settings: SettingsStore, pr
         val uri = settings.now().syncFile?.toUri() ?: return false
         return try {
             val worked = library.share(uri)
-            _problem.value = if (worked) null else "Fișierul ales nu este al aplicației Voxify."
+            _problem.value = if (worked) null else tr("Fișierul ales nu este al aplicației Voxify.", "The chosen file doesn't belong to Voxify.")
             if (worked) settings.update { it.copy(syncedAt = System.currentTimeMillis()) }
             worked
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            _problem.value = "Nu am ajuns la fișier. Verifică internetul sau alege-l din nou."
+            _problem.value = tr("Nu am ajuns la fișier. Verifică internetul sau alege-l din nou.", "Couldn't reach the file. Check your internet connection or choose it again.")
             false
         }
     }

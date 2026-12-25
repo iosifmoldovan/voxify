@@ -74,6 +74,7 @@ import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.DayLog
 import ro.voxify.app.data.Settings
+import ro.voxify.app.tr
 import ro.voxify.app.work.Reminder
 import ro.voxify.core.Goal
 import ro.voxify.core.ReadingPlan
@@ -98,21 +99,21 @@ fun PlanScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
     }
 
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
-        item { ScreenTitle("Planul de citit"); Spacer(Modifier.height(14.dp)) }
-        if (books.isEmpty()) item { EmptyState(Icons.AutoMirrored.Rounded.EventNote, "Întâi o carte", "După ce adaugi o carte în bibliotecă, îi poți pune aici un termen sau un timp pe zi.") }
+        item { ScreenTitle(tr("Planul de citit", "Reading plan")); Spacer(Modifier.height(14.dp)) }
+        if (books.isEmpty()) item { EmptyState(Icons.AutoMirrored.Rounded.EventNote, tr("Întâi o carte", "First, a book"), tr("După ce adaugi o carte în bibliotecă, îi poți pune aici un termen sau un timp pe zi.", "Once you add a book to your library, you can give it a deadline or a daily time here.")) }
         items(planned, key = { it.id }) { book ->
             val done = days.filter { it.bookId == book.id && it.day == today.toEpochDay() }.sumOf { it.total }
             TodayCard(book, done, today, { editingId = book.id }, { nav.reader(book.id) }) { app.player.play(book); nav.navigate("player") { launchSingleTop = true } }
             Spacer(Modifier.height(12.dp))
         }
         if (free.isNotEmpty()) item {
-            if (planned.isEmpty()) Text("Alege o carte și spune până când vrei să o termini sau cât timp ai pe zi. Aplicația calculează porția zilnică, iar cititul și ascultatul se adună împreună.", Modifier.padding(bottom = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (planned.isEmpty()) Button({ picking = true }) { Text("Fă un plan") } else OutlinedButton({ picking = true }) { Text("Planifică altă carte") }
+            if (planned.isEmpty()) Text(tr("Alege o carte și spune până când vrei să o termini sau cât timp ai pe zi. Aplicația calculează porția zilnică, iar cititul și ascultatul se adună împreună.", "Choose a book and say when you want to finish it, or how much time you have each day. The app works out the daily share, and reading and listening both count."), Modifier.padding(bottom = 14.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (planned.isEmpty()) Button({ picking = true }) { Text(tr("Fă un plan", "Make a plan")) } else OutlinedButton({ picking = true }) { Text(tr("Planifică altă carte", "Plan another book")) }
         }
         if (books.isNotEmpty()) {
-            item { SectionTitle("Ultimele 7 zile"); WeekChart(days, today) }
+            item { SectionTitle(tr("Ultimele 7 zile", "Last 7 days")); WeekChart(days, today) }
             item {
-                SectionTitle("Memento zilnic")
+                SectionTitle(tr("Memento zilnic", "Daily reminder"))
                 ReminderRow(settings, notifications, { clockOpen = true }, { on ->
                     if (on) { askNotifications(); clockOpen = true } else scope.launch { app.settings.update { it.copy(reminderAt = null) }; Reminder.schedule(context, null) }
                 }) {
@@ -124,7 +125,7 @@ fun PlanScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
 
     editingId?.let { id -> books.firstOrNull { it.id == id } }?.let { GoalDialog(it) { editingId = null } }
     if (picking) AlertDialog(
-        { picking = false }, title = { Text("Ce carte planifici?") }, confirmButton = { TextButton({ picking = false }) { Text("Renunță") } },
+        { picking = false }, title = { Text(tr("Ce carte planifici?", "Which book are you planning?")) }, confirmButton = { TextButton({ picking = false }) { Text(tr("Renunță", "Cancel")) } },
         text = {
             LazyColumn { items(free, key = { it.id }) { b -> Text(b.title, Modifier.fillMaxWidth().clickable { picking = false; editingId = b.id }.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis) } }
         },
@@ -134,8 +135,8 @@ fun PlanScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
         val time = rememberTimePickerState(start / 60, start % 60, true)
         AlertDialog(
             { clockOpen = false }, text = { TimePicker(time) },
-            confirmButton = { TextButton({ clockOpen = false; val at = time.hour * 60 + time.minute; scope.launch { app.settings.update { it.copy(reminderAt = at) }; Reminder.schedule(context, at) } }) { Text("Salvează") } },
-            dismissButton = { TextButton({ clockOpen = false }) { Text("Renunță") } },
+            confirmButton = { TextButton({ clockOpen = false; val at = time.hour * 60 + time.minute; scope.launch { app.settings.update { it.copy(reminderAt = at) }; Reminder.schedule(context, at) } }) { Text(tr("Salvează", "Save")) } },
+            dismissButton = { TextButton({ clockOpen = false }) { Text(tr("Renunță", "Cancel")) } },
         )
     }
 }
@@ -146,14 +147,14 @@ private fun ReminderRow(settings: Settings, notifications: Boolean, onTime: () -
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(enabled = on, onClick = onTime), verticalArrangement = Arrangement.Center) {
-                Text(settings.reminderAt?.let { "În jur de %d:%02d".format(it / 60, it % 60) } ?: "Oprit", style = MaterialTheme.typography.titleMedium)
-                Text("Apare doar dacă nu ai terminat porția zilei.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(settings.reminderAt?.let { tr("În jur de %d:%02d", "Around %d:%02d").format(it / 60, it % 60) } ?: tr("Oprit", "Off"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("Apare doar dacă nu ai terminat porția zilei.", "Shown only if you haven't finished the day's share."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(on, onToggle, Modifier.semantics { contentDescription = "Memento zilnic" })
+            Switch(on, onToggle, Modifier.semantics { contentDescription = tr("Memento zilnic", "Daily reminder") })
         }
         if (on && !notifications) {
-            Text("Notificările sunt oprite, deci mementoul nu poate apărea.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            TextButton(onOpenSettings) { Text("Deschide setările") }
+            Text(tr("Notificările sunt oprite, deci mementoul nu poate apărea.", "Notifications are off, so the reminder can't be shown."), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            TextButton(onOpenSettings) { Text(tr("Deschide setările", "Open settings")) }
         }
     }
 }
@@ -170,12 +171,12 @@ private fun TodayCard(book: Book, done: Long, today: LocalDate, onEdit: () -> Un
                     Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(deadlineText(book.goal!!, plan), style = MaterialTheme.typography.bodySmall, color = if (plan.overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(onEdit) { Text("Schimbă") }
+                TextButton(onEdit) { Text(tr("Schimbă", "Change")) }
             }
             Spacer(Modifier.height(14.dp))
             if (plan.isDone) Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp))
-                Text("Gata pe azi", style = MaterialTheme.typography.titleSmall)
+                Text(tr("Gata pe azi", "Done for today"), style = MaterialTheme.typography.titleSmall)
             } else Text(todayText(plan, book.isAudio), style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
             ProgressLine(plan.fraction, height = 8.dp)
@@ -193,7 +194,7 @@ private fun WeekChart(days: List<DayLog>, today: LocalDate) {
     val streak = ReadingPlan.streak(days.filter { it.total > 0 }.map { LocalDate.ofEpochDay(it.day) }.toSet(), today)
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
-            Text(if (streak == 0) "Începe azi o serie de zile" else count(streak.toLong(), "zi la rând", "zile la rând"), style = MaterialTheme.typography.titleMedium)
+            Text(if (streak == 0) tr("Începe azi o serie de zile", "Start a streak today") else count(streak.toLong(), tr("zi la rând", "day in a row"), tr("zile la rând", "days in a row")), style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 week.forEachIndexed { i, day ->
                     val r = minutesOf(read[i]); val h = minutesOf(heard[i])
@@ -209,7 +210,7 @@ private fun WeekChart(days: List<DayLog>, today: LocalDate) {
                 }
             }
             Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Legend(MaterialTheme.colorScheme.primary, "citit"); Legend(MaterialTheme.colorScheme.tertiary, "ascultat"); Text("în minute", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Legend(MaterialTheme.colorScheme.primary, tr("citit", "read")); Legend(MaterialTheme.colorScheme.tertiary, tr("ascultat", "listened")); Text(tr("în minute", "in minutes"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -236,25 +237,25 @@ fun GoalDialog(book: Book, onClose: () -> Unit) {
     fun save(d: LocalDate?, m: Int?) { app.scope.launch { app.library.setGoal(book.id, d, m) }; onClose() }
 
     AlertDialog(
-        onClose, title = { Text("Plan pentru „${book.title}”", maxLines = 3, overflow = TextOverflow.Ellipsis) },
+        onClose, title = { Text(tr("Plan pentru „${book.title}”", "Plan for “${book.title}”"), maxLines = 3, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(byDate, { byDate = true }, { Text("Până la o dată") })
-                    FilterChip(!byDate, { byDate = false }, { Text("Timp pe zi") })
+                    FilterChip(byDate, { byDate = true }, { Text(tr("Până la o dată", "By a date")) })
+                    FilterChip(!byDate, { byDate = false }, { Text(tr("Timp pe zi", "Time per day")) })
                 }
                 Spacer(Modifier.height(10.dp))
                 if (byDate) OutlinedButton({ calendar = true }) { Text(deadline.pretty()) }
                 else {
-                    Text(count(minutes.toLong(), "minut pe zi", "minute pe zi"), style = MaterialTheme.typography.titleMedium)
-                    StepSlider("Minute pe zi", minutes, 5f..120f, 22) { minutes = it }
+                    Text(count(minutes.toLong(), tr("minut pe zi", "minute a day"), tr("minute pe zi", "minutes a day")), style = MaterialTheme.typography.titleMedium)
+                    StepSlider(tr("Minute pe zi", "Minutes a day"), minutes, 5f..120f, 22) { minutes = it }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(previewText(goal, plan, book.isAudio), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton({ if (byDate) save(deadline, null) else save(null, minutes.toInt()) }) { Text("Salvează") } },
-        dismissButton = { if (old != null) TextButton({ save(null, null) }) { Text("Scoate planul") }; TextButton(onClose) { Text("Renunță") } },
+        confirmButton = { TextButton({ if (byDate) save(deadline, null) else save(null, minutes.toInt()) }) { Text(tr("Salvează", "Save")) } },
+        dismissButton = { if (old != null) TextButton({ save(null, null) }) { Text(tr("Scoate planul", "Remove the plan")) }; TextButton(onClose) { Text(tr("Renunță", "Cancel")) } },
     )
     if (calendar) {
         val state = rememberDatePickerState(
@@ -263,8 +264,8 @@ fun GoalDialog(book: Book, onClose: () -> Unit) {
         )
         DatePickerDialog(
             { calendar = false },
-            { TextButton({ state.selectedDateMillis?.let { deadline = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }; calendar = false }) { Text("Alege") } },
-            dismissButton = { TextButton({ calendar = false }) { Text("Renunță") } },
+            { TextButton({ state.selectedDateMillis?.let { deadline = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }; calendar = false }) { Text(tr("Alege", "Choose")) } },
+            dismissButton = { TextButton({ calendar = false }) { Text(tr("Renunță", "Cancel")) } },
         ) { DatePicker(state, Modifier.verticalScroll(rememberScrollState())) }
     }
 }

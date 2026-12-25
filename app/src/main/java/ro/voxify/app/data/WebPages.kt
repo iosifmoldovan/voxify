@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import ro.voxify.app.tr
 import ro.voxify.core.Article
 
 /** Fetches what is behind an address: an article, made into an EPUB, or a file that is a book already. */
@@ -44,7 +45,7 @@ class WebPages {
         }
     }
 
-    private fun name(title: String) = title.replace(Regex("[^\\p{L}\\p{N} ,_-]+"), " ").replace(Regex(" +"), " ").trim().take(60).trim().ifEmpty { "Articol" }
+    private fun name(title: String) = title.replace(Regex("[^\\p{L}\\p{N} ,_-]+"), " ").replace(Regex(" +"), " ").trim().take(60).trim().ifEmpty { tr("Articol", "Article") }
 
     private companion object { const val PICTURES = 24 }
 }

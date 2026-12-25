@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import kotlinx.coroutines.launch
 import ro.voxify.app.app
+import ro.voxify.app.tr
 import ro.voxify.core.Lang
 
 /** Where a word is explained. The dictionaries keep their own pages; nothing of theirs is copied into the app. */
@@ -72,26 +73,26 @@ fun WordSheet(text: String, lang: Lang, onClose: () -> Unit) {
     var fetched by remember { mutableStateOf(0) }
     var fetching by remember { mutableStateOf(false) }
     val ready by produceState<Boolean?>(null, fetched) { value = app.translator.isReady() }
-    val translated by produceState<String?>(null, ready, text) { if (ready == true) value = app.translator.translate(text, lang) ?: "Traducerea nu a reușit." }
+    val translated by produceState<String?>(null, ready, text) { if (ready == true) value = app.translator.translate(text, lang) ?: tr("Traducerea nu a reușit.", "The translation failed.") }
     val single = text.length < 40 && text.none { it.isWhitespace() }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onClose) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(text, style = if (single) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge, maxLines = 6, overflow = TextOverflow.Ellipsis)
-            Text(if (lang == Lang.EN) "În română" else "În engleză", style = MaterialTheme.typography.titleSmall, color = quiet)
+            Text(if (lang == Lang.EN) tr("În română", "In Romanian") else tr("În engleză", "In English"), style = MaterialTheme.typography.titleSmall, color = quiet)
             when {
                 ready == null || (ready == true && translated == null) -> Text("…", color = quiet)
                 ready == true -> SelectionContainer { Text(translated!!, style = MaterialTheme.typography.bodyLarge) }
-                fetching -> Text("Descarc fișierul pentru traducere…", color = quiet)
+                fetching -> Text(tr("Descarc fișierul pentru traducere…", "Downloading the translation file…"), color = quiet)
                 else -> {
-                    Text("Traducerea se face pe telefon, după o singură descărcare de aproximativ 30 MB.", color = quiet)
+                    Text(tr("Traducerea se face pe telefon, după o singură descărcare de aproximativ 30 MB.", "Translation happens on your phone, after a single download of about 30 MB."), color = quiet)
                     OutlinedButton({
                         fetching = true
-                        app.scope.launch { if (!app.translator.download()) message("Descărcarea nu a reușit. Verifică internetul și încearcă din nou."); fetching = false; fetched++ }
-                    }) { Text("Descarcă traducerea") }
+                        app.scope.launch { if (!app.translator.download()) message(tr("Descărcarea nu a reușit. Verifică internetul și încearcă din nou.", "The download failed. Check your internet connection and try again.")); fetching = false; fetched++ }
+                    }) { Text(tr("Descarcă traducerea", "Download translation")) }
                 }
             }
-            if (single) Button({ if (!window.open(dictionary(text, lang))) message("Nu am găsit un browser pe telefon.") }) { Text(if (lang == Lang.EN) "Definiția în Wiktionary" else "Definiția în dexonline") }
+            if (single) Button({ if (!window.open(dictionary(text, lang))) message(tr("Nu am găsit un browser pe telefon.", "No browser was found on this phone.")) }) { Text(if (lang == Lang.EN) tr("Definiția în Wiktionary", "Definition in Wiktionary") else tr("Definiția în dexonline", "Definition in dexonline")) }
         }
     }
 }

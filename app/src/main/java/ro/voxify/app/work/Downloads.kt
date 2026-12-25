@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import ro.voxify.app.app
 import ro.voxify.app.data.OpenBook
+import ro.voxify.app.tr
 import ro.voxify.app.voice.CloudException
 import ro.voxify.app.voice.CloudProblem
 import ro.voxify.core.Chunk
@@ -35,7 +36,7 @@ class ChapterDownload(context: Context, params: WorkerParameters) : CoroutineWor
         } catch (e: CloudException) {
             when (e.problem) {
                 CloudProblem.OFFLINE, CloudProblem.BUSY -> Result.retry()
-                else -> Result.failure(workDataOf(ERROR to e.problem.message.substringBefore(" Citesc")))
+                else -> Result.failure(workDataOf(ERROR to e.problem.message.substringBefore(tr(" Citesc", " Using"))))
             }
         }
     }

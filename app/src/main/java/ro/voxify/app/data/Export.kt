@@ -21,6 +21,7 @@ import com.tom_roush.pdfbox.util.Matrix
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ro.voxify.app.tr
 import ro.voxify.app.ui.InkPainter
 import ro.voxify.app.ui.SheetPaper
 import ro.voxify.app.ui.render
@@ -44,7 +45,7 @@ object Export {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, file.nameWithoutExtension).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = android.content.ClipData.newRawUri(null, uri)
-        try { context.startActivity(Intent.createChooser(send, "Trimite").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) {}
+        try { context.startActivity(Intent.createChooser(send, tr("Trimite", "Share")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) {}
     }
 
     /** A whole notebook; the lines stay sharp at any size. */
@@ -73,7 +74,7 @@ object Export {
     /** A copy of a book's PDF with highlights, handwriting and notes on its pages. The book itself is not touched. */
     suspend fun annotated(context: Context, source: File, title: String, marks: List<Mark>, ink: Map<Int, List<InkItem>>, painter: InkPainter): File = withContext(Dispatchers.IO) {
         PDFBoxResourceLoader.init(context)
-        val out = file(context, "$title - cu sublinieri", "pdf")
+        val out = file(context, tr("$title - cu sublinieri", "$title - with highlights"), "pdf")
         PDDocument.load(source, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
             doc.isAllSecurityToBeRemoved = true
             val byPage = HashMap<Int, MutableList<Pair<PageBox, Mark>>>()

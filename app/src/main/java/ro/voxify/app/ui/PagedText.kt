@@ -35,6 +35,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import ro.voxify.app.tr
 import ro.voxify.core.Block
 import ro.voxify.core.BlockKind
 import ro.voxify.core.Position
@@ -128,7 +129,7 @@ fun PagedText(pane: PagedPane, spots: Spots, style: TextStyle, colors: Page, mar
                     val gaps = with(androidx.compose.ui.platform.LocalDensity.current) { slice.gapBefore.toDp() to slice.gapAfter.toDp() }
                     val room = Modifier.padding(top = gaps.first, bottom = gaps.second)
                     when (slice.block.kind) {
-                        BlockKind.IMAGE -> slice.block.image?.let { AsyncImage(image(it), "Ilustrație", room.fillMaxWidth().height(height), contentScale = ContentScale.Fit) }
+                        BlockKind.IMAGE -> slice.block.image?.let { AsyncImage(image(it), tr("Ilustrație", "Illustration"), room.fillMaxWidth().height(height), contentScale = ContentScale.Fit) }
                         BlockKind.SCENE_BREAK -> Text("⁂", room.fillMaxWidth().height(height), style = style, textAlign = TextAlign.Center)
                         else -> {
                             val key = Pair(number, slice.index)

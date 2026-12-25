@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Voxify</string>
-    <string name="add_to_library">Adaugă în Voxify</string>
+    <string name="app_name" translatable="false">Voxify</string>
+    <string name="add_to_library">Add to Voxify</string>
 </resources>

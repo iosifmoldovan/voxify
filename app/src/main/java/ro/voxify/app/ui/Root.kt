@@ -66,15 +66,17 @@ import ro.voxify.app.app
 import ro.voxify.app.data.ImportResult
 import ro.voxify.app.data.Settings
 import ro.voxify.app.player.NowPlaying
+import ro.voxify.app.Texts
+import ro.voxify.app.tr
 import ro.voxify.core.Position
 
 private class Tab(val route: String, val label: String, val icon: ImageVector)
 
-private val tabs = listOf(
-    Tab("home", "Acasă", Icons.Rounded.Home),
-    Tab("library", "Bibliotecă", Icons.AutoMirrored.Rounded.LibraryBooks),
+private val tabs get() = listOf(
+    Tab("home", tr("Acasă", "Home"), Icons.Rounded.Home),
+    Tab("library", tr("Bibliotecă", "Library"), Icons.AutoMirrored.Rounded.LibraryBooks),
     Tab("plan", "Plan", Icons.AutoMirrored.Rounded.EventNote),
-    Tab("notes", "Notițe", Icons.Rounded.EditNote),
+    Tab("notes", tr("Notițe", "Notes"), Icons.Rounded.EditNote),
 )
 
 fun NavHostController.reader(id: String, at: Position? = null) =
@@ -88,6 +90,8 @@ fun NavHostController.pages(id: String, page: Int) = navigate("read/$id?page=$pa
 
 @Composable
 fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotifications: () -> Unit) {
+    // Set before anything is drawn, so that the app never shows itself in the wrong language first.
+    Texts.use(settings.language)
     val dark = isDark(settings.appearance)
     VoxifyTheme(dark) {
         val nav = rememberNavController()
@@ -200,7 +204,7 @@ fun MiniPlayer(now: NowPlaying, skipSeconds: Int, onOpen: () -> Unit, onToggle: 
                     Text(now.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(now.error ?: now.chapterTitle, style = MaterialTheme.typography.bodySmall, color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton({ app.player.jump(-app.player.skipMs) }) { Icon(Icons.Rounded.Replay, "Înapoi $skipSeconds secunde") }
+                IconButton({ app.player.jump(-app.player.skipMs) }) { Icon(Icons.Rounded.Replay, tr("Înapoi $skipSeconds secunde", "Back $skipSeconds seconds")) }
                 PlayButton(now, onToggle, Modifier.size(48.dp))
             }
             ProgressLine(if (now.chapterMs == 0L) 0f else now.elapsedMs.toFloat() / now.chapterMs, color = MaterialTheme.colorScheme.tertiary, height = 3.dp)
@@ -212,7 +216,7 @@ fun MiniPlayer(now: NowPlaying, skipSeconds: Int, onOpen: () -> Unit, onToggle: 
 fun PlayButton(now: NowPlaying, onToggle: () -> Unit, modifier: Modifier = Modifier, iconSize: Int = 30) = IconButton(onToggle, modifier) {
     when {
         now.preparing -> CircularProgressIndicator(Modifier.size((iconSize * 0.8f).dp), strokeWidth = 3.dp, color = androidx.compose.material3.LocalContentColor.current)
-        now.playing -> Icon(Icons.Rounded.Pause, "Pauză", Modifier.size(iconSize.dp))
-        else -> Icon(Icons.Rounded.PlayArrow, "Ascultă", Modifier.size(iconSize.dp))
+        now.playing -> Icon(Icons.Rounded.Pause, tr("Pauză", "Pause"), Modifier.size(iconSize.dp))
+        else -> Icon(Icons.Rounded.PlayArrow, tr("Ascultă", "Listen"), Modifier.size(iconSize.dp))
     }
 }

@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import ro.voxify.app.tr
 import ro.voxify.core.InkStroke
 import ro.voxify.core.Pen
 
@@ -86,14 +87,14 @@ fun InkBar(tools: InkTools, board: InkBoard?, upright: Boolean, extras: List<Ink
     // All of them fit across a phone.
     val small = Modifier.size(44.dp)
     @Composable fun buttons() {
-        ToolButton(if (tools.pen.pen == Pen.PENCIL) Icons.Rounded.Create else Icons.Rounded.Edit, if (tools.pen.pen == Pen.PENCIL) "Creion" else "Stilou", tools.tool == Tool.PEN, Color(tools.pen.color)) { pick(Tool.PEN, "pen") }
-        ToolButton(Icons.Rounded.BorderColor, "Marker", tools.tool == Tool.MARKER, Color(tools.marker.color)) { pick(Tool.MARKER, "marker") }
-        ToolButton(Icons.Rounded.AutoFixNormal, "Radieră", tools.tool == Tool.ERASER) { pick(Tool.ERASER, "eraser") }
-        ToolButton(Icons.Rounded.Gesture, "Selectează", tools.tool == Tool.LASSO) { tools.tool = Tool.LASSO }
-        IconButton(onUndo, small, enabled = board?.canUndo == true) { Icon(Icons.AutoMirrored.Rounded.Undo, "Anulează") }
-        IconButton(onRedo, small, enabled = board?.canRedo == true) { Icon(Icons.AutoMirrored.Rounded.Redo, "Refă") }
-        IconButton({ sheet = "more" }, small) { Icon(Icons.Rounded.MoreHoriz, "Mai multe unelte") }
-        onClose?.let { IconButton(it, small) { Icon(Icons.Rounded.Close, "Ascunde uneltele") } }
+        ToolButton(if (tools.pen.pen == Pen.PENCIL) Icons.Rounded.Create else Icons.Rounded.Edit, if (tools.pen.pen == Pen.PENCIL) tr("Creion", "Pencil") else tr("Stilou", "Pen"), tools.tool == Tool.PEN, Color(tools.pen.color)) { pick(Tool.PEN, "pen") }
+        ToolButton(Icons.Rounded.BorderColor, tr("Marker", "Highlighter"), tools.tool == Tool.MARKER, Color(tools.marker.color)) { pick(Tool.MARKER, "marker") }
+        ToolButton(Icons.Rounded.AutoFixNormal, tr("Radieră", "Eraser"), tools.tool == Tool.ERASER) { pick(Tool.ERASER, "eraser") }
+        ToolButton(Icons.Rounded.Gesture, tr("Selectează", "Select"), tools.tool == Tool.LASSO) { tools.tool = Tool.LASSO }
+        IconButton(onUndo, small, enabled = board?.canUndo == true) { Icon(Icons.AutoMirrored.Rounded.Undo, tr("Anulează", "Undo")) }
+        IconButton(onRedo, small, enabled = board?.canRedo == true) { Icon(Icons.AutoMirrored.Rounded.Redo, tr("Refă", "Redo")) }
+        IconButton({ sheet = "more" }, small) { Icon(Icons.Rounded.MoreHoriz, tr("Mai multe unelte", "More tools")) }
+        onClose?.let { IconButton(it, small) { Icon(Icons.Rounded.Close, tr("Ascunde uneltele", "Hide the tools")) } }
     }
     Surface(modifier, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
         if (upright) Column(Modifier.verticalScroll(rememberScrollState()).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) { buttons() }
@@ -105,11 +106,11 @@ fun InkBar(tools: InkTools, board: InkBoard?, upright: Boolean, extras: List<Ink
         "eraser" -> EraserSheet(tools, onClear = board?.let { b -> { b.commit(b.items.filter { it !is InkStroke }) } }) { sheet = null }
         "more" -> ModalBottomSheet({ sheet = null }) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-                Line(Icons.Rounded.TextFields, "Scrie text cu tastatura") { tools.tool = Tool.TEXT; sheet = null }
+                Line(Icons.Rounded.TextFields, tr("Scrie text cu tastatura", "Type text")) { tools.tool = Tool.TEXT; sheet = null }
                 extras.forEach { e -> Line(e.icon, e.label) { sheet = null; e.onClick() } }
                 SwitchRow(tools.finger, { tools.finger = it }, Modifier.padding(top = 8.dp)) {
-                    Text("Scrie și cu degetul")
-                    Text(if (tools.finger) "Muți pagina cu două degete." else "Creionul scrie, degetul mută pagina.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Scrie și cu degetul", "Write with a finger too"))
+                    Text(if (tools.finger) tr("Muți pagina cu două degete.", "Move the page with two fingers.") else tr("Creionul scrie, degetul mută pagina.", "The pen writes, a finger moves the page."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -126,7 +127,7 @@ private fun Line(icon: ImageVector, label: String, onClick: () -> Unit) =
 private fun ToolButton(icon: ImageVector, label: String, on: Boolean, color: Color? = null, onClick: () -> Unit) =
     Box(
         Modifier.size(44.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-            .clickable(role = Role.Button, onClickLabel = if (on) "Setări pentru $label" else null, onClick = onClick).semantics { contentDescription = label; selected = on },
+            .clickable(role = Role.Button, onClickLabel = if (on) tr("Setări pentru $label", "Settings for $label") else null, onClick = onClick).semantics { contentDescription = label; selected = on },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, tint = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -136,7 +137,7 @@ private fun ToolButton(icon: ImageVector, label: String, on: Boolean, color: Col
 @Composable
 fun ColorDot(color: Int, label: String, on: Boolean, onHold: (() -> Unit)? = null, onClick: () -> Unit) =
     Box(
-        Modifier.size(46.dp).clip(CircleShape).combinedClickable(role = Role.Button, onLongClickLabel = if (onHold != null) "Scoate" else null, onLongClick = onHold, onClick = onClick)
+        Modifier.size(46.dp).clip(CircleShape).combinedClickable(role = Role.Button, onLongClickLabel = if (onHold != null) tr("Scoate", "Remove") else null, onLongClick = onHold, onClick = onClick)
             .then(if (on) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier).semantics { contentDescription = label; selected = on },
         contentAlignment = Alignment.Center,
     ) { Box(Modifier.size(32.dp).clip(CircleShape).background(Color(color)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)) }
@@ -146,8 +147,8 @@ fun ColorDot(color: Int, label: String, on: Boolean, onHold: (() -> Unit)? = nul
 fun ColorPicker(tools: InkTools, base: List<Int>, color: Int, onPick: (Int) -> Unit) {
     var mixing by rememberSaveable { mutableStateOf(false) }
     FlowRow {
-        (base + tools.colors.filter { it !in base }).forEachIndexed { i, c -> ColorDot(c, "Culoarea ${i + 1}", c == color, onHold = { tools.colors -= c }.takeIf { c in tools.colors }) { onPick(c) } }
-        IconButton({ mixing = true }) { Icon(Icons.Rounded.Palette, "Altă culoare") }
+        (base + tools.colors.filter { it !in base }).forEachIndexed { i, c -> ColorDot(c, tr("Culoarea ${i + 1}", "Color ${i + 1}"), c == color, onHold = { tools.colors -= c }.takeIf { c in tools.colors }) { onPick(c) } }
+        IconButton({ mixing = true }) { Icon(Icons.Rounded.Palette, tr("Altă culoare", "Another color")) }
     }
     if (mixing) MixDialog(color, { mixing = false }) { mixing = false; if (it !in base) tools.colors = (tools.colors - it + it).takeLast(12); onPick(it) }
 }
@@ -160,16 +161,16 @@ private fun MixDialog(start: Int, onClose: () -> Unit, onPick: (Int) -> Unit) {
     var light by rememberSaveable { mutableFloatStateOf(hsv[2]) }
     val color = Color.hsv(hue.coerceIn(0f, 360f), full.coerceIn(0f, 1f), light.coerceIn(0f, 1f))
     AlertDialog(
-        onClose, title = { Text("Altă culoare") },
+        onClose, title = { Text(tr("Altă culoare", "Another color")) },
         text = {
             Column {
                 Box(Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.medium).background(color))
-                Text("Nuanța", Modifier.padding(top = 12.dp)); StepSlider("Nuanța", hue, 0f..360f, 71) { hue = it }
-                Text("Intensitatea"); StepSlider("Intensitatea", full, 0f..1f, 19) { full = it }
-                Text("Luminozitatea"); StepSlider("Luminozitatea", light, 0f..1f, 19) { light = it }
+                Text(tr("Nuanța", "Hue"), Modifier.padding(top = 12.dp)); StepSlider(tr("Nuanța", "Hue"), hue, 0f..360f, 71) { hue = it }
+                Text(tr("Intensitatea", "Saturation")); StepSlider(tr("Intensitatea", "Saturation"), full, 0f..1f, 19) { full = it }
+                Text(tr("Luminozitatea", "Brightness")); StepSlider(tr("Luminozitatea", "Brightness"), light, 0f..1f, 19) { light = it }
             }
         },
-        confirmButton = { TextButton({ onPick(color.toArgb()) }) { Text("Folosește") } }, dismissButton = { TextButton(onClose) { Text("Renunță") } },
+        confirmButton = { TextButton({ onPick(color.toArgb()) }) { Text(tr("Folosește", "Use")) } }, dismissButton = { TextButton(onClose) { Text(tr("Renunță", "Cancel")) } },
     )
 }
 
@@ -178,29 +179,29 @@ private fun PenSheet(tools: InkTools, style: PenStyle, set: (PenStyle) -> Unit, 
     val marker = style.pen == Pen.MARKER
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!marker) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(style.pen == Pen.PEN, { set(style.copy(pen = Pen.PEN)) }, { Text("Stilou") })
-            FilterChip(style.pen == Pen.PENCIL, { set(style.copy(pen = Pen.PENCIL)) }, { Text("Creion") })
+            FilterChip(style.pen == Pen.PEN, { set(style.copy(pen = Pen.PEN)) }, { Text(tr("Stilou", "Pen")) })
+            FilterChip(style.pen == Pen.PENCIL, { set(style.copy(pen = Pen.PENCIL)) }, { Text(tr("Creion", "Pencil")) })
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Grosime", style = MaterialTheme.typography.titleSmall)
+            Text(tr("Grosime", "Thickness"), style = MaterialTheme.typography.titleSmall)
             Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) { Box(Modifier.width(90.dp).height((style.width * if (marker) 0.6f else 1f).dp).clip(CircleShape).background(Color(style.color).copy(alpha = if (marker) 0.5f else 1f))) }
         }
-        StepSlider("Grosime", style.width, if (marker) 10f..60f else 1.5f..16f, if (marker) 9 else 28) { set(style.copy(width = it)) }
-        Text("Culoare", style = MaterialTheme.typography.titleSmall)
+        StepSlider(tr("Grosime", "Thickness"), style.width, if (marker) 10f..60f else 1.5f..16f, if (marker) 9 else 28) { set(style.copy(width = it)) }
+        Text(tr("Culoare", "Color"), style = MaterialTheme.typography.titleSmall)
         ColorPicker(tools, if (marker) highlightColors.map { it.toArgb() } else inkColors, style.color) { set(style.copy(color = it)) }
-        SwitchRow(tools.ruler, { tools.ruler = it }) { Text("Linii drepte") }
+        SwitchRow(tools.ruler, { tools.ruler = it }) { Text(tr("Linii drepte", "Straight lines")) }
         if (marker) SwitchRow(tools.snap, { tools.snap = it }) {
-            Text("Urmează rândurile din carte")
-            Text("Peste text tipărit, markerul sublinează exact cuvintele.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Urmează rândurile din carte", "Follow the lines of the book"))
+            Text(tr("Peste text tipărit, markerul sublinează exact cuvintele.", "Over printed text, the highlighter marks exactly the words."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Text("Preferate", style = MaterialTheme.typography.titleSmall)
+            Text(tr("Preferate", "Favorites"), style = MaterialTheme.typography.titleSmall)
             FlowRow(verticalArrangement = Arrangement.Center) {
                 tools.favourites.forEach { f ->
-                    ColorDot(f.color, (if (f.pen == Pen.PENCIL) "Creion" else "Stilou") + " ${(f.width * 10).roundToInt() / 10f}", f == style, onHold = { tools.favourites -= f }) { set(f) }
+                    ColorDot(f.color, (if (f.pen == Pen.PENCIL) tr("Creion", "Pencil") else tr("Stilou", "Pen")) + " ${(f.width * 10).roundToInt() / 10f}", f == style, onHold = { tools.favourites -= f }) { set(f) }
                 }
-                IconButton({ tools.favourites = (tools.favourites - style + style).takeLast(12) }) { Icon(Icons.Rounded.Add, "Păstrează unealta de acum") }
+                IconButton({ tools.favourites = (tools.favourites - style + style).takeLast(12) }) { Icon(Icons.Rounded.Add, tr("Păstrează unealta de acum", "Keep the current tool")) }
             }
-            Text("Ține capătul liniei pe loc o clipă și forma se îndreaptă singură.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Ține capătul liniei pe loc o clipă și forma se îndreaptă singură.", "Hold still at the end of a line for a moment and the shape straightens itself."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -209,13 +210,13 @@ private fun PenSheet(tools: InkTools, style: PenStyle, set: (PenStyle) -> Unit, 
 private fun EraserSheet(tools: InkTools, onClear: (() -> Unit)?, onClose: () -> Unit) = ModalBottomSheet(onClose) {
     Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(tools.eraserWhole, { tools.eraserWhole = true }, { Text("Toată linia") })
-            FilterChip(!tools.eraserWhole, { tools.eraserWhole = false }, { Text("Doar unde ating") })
+            FilterChip(tools.eraserWhole, { tools.eraserWhole = true }, { Text(tr("Toată linia", "Whole stroke")) })
+            FilterChip(!tools.eraserWhole, { tools.eraserWhole = false }, { Text(tr("Doar unde ating", "Only where I touch")) })
         }
-        Text("Mărime", style = MaterialTheme.typography.titleSmall)
-        StepSlider("Mărimea radierei", tools.eraser, 4f..60f, 13) { tools.eraser = it }
-        if (onClear != null) TextButton({ onClear(); onClose() }) { Text("Șterge tot scrisul de pe pagină", color = MaterialTheme.colorScheme.error) }
-        Text("Butonul de pe creion ținut apăsat șterge oricând.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Mărime", "Size"), style = MaterialTheme.typography.titleSmall)
+        StepSlider(tr("Mărimea radierei", "Eraser size"), tools.eraser, 4f..60f, 13) { tools.eraser = it }
+        if (onClear != null) TextButton({ onClear(); onClose() }) { Text(tr("Șterge tot scrisul de pe pagină", "Erase all writing on the page"), color = MaterialTheme.colorScheme.error) }
+        Text(tr("Butonul de pe creion ținut apăsat șterge oricând.", "Holding the pen's button erases at any time."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -228,14 +229,14 @@ fun ChosenBar(
     var coloring by remember { mutableStateOf(false) }
     Surface(modifier, shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            onEdit?.let { IconButton(it) { Icon(Icons.Rounded.Edit, "Editează textul") } }
-            IconButton({ coloring = true }) { Icon(Icons.Rounded.Palette, "Schimbă culoarea") }
-            IconButton(onCopy) { Icon(Icons.Rounded.ContentCopy, "Copiază") }
-            onRead?.let { IconButton(it) { Icon(Icons.Rounded.TextFields, "Transformă în text") } }
-            onListen?.let { IconButton(it) { Icon(Icons.Rounded.Headphones, "Ascultă ce se citea atunci") } }
-            onOpen?.let { IconButton(it) { Icon(Icons.Rounded.MenuBook, "Deschide locul din carte") } }
-            IconButton({ board.commit(board.items.filter { it.id !in board.chosen }); board.chosen = emptySet() }) { Icon(Icons.Rounded.Delete, "Șterge") }
-            IconButton({ board.chosen = emptySet() }) { Icon(Icons.Rounded.Close, "Închide selecția") }
+            onEdit?.let { IconButton(it) { Icon(Icons.Rounded.Edit, tr("Editează textul", "Edit the text")) } }
+            IconButton({ coloring = true }) { Icon(Icons.Rounded.Palette, tr("Schimbă culoarea", "Change the color")) }
+            IconButton(onCopy) { Icon(Icons.Rounded.ContentCopy, tr("Copiază", "Copy")) }
+            onRead?.let { IconButton(it) { Icon(Icons.Rounded.TextFields, tr("Transformă în text", "Turn into text")) } }
+            onListen?.let { IconButton(it) { Icon(Icons.Rounded.Headphones, tr("Ascultă ce se citea atunci", "Hear what was being read then")) } }
+            onOpen?.let { IconButton(it) { Icon(Icons.Rounded.MenuBook, tr("Deschide locul din carte", "Open the place in the book")) } }
+            IconButton({ board.commit(board.items.filter { it.id !in board.chosen }); board.chosen = emptySet() }) { Icon(Icons.Rounded.Delete, tr("Șterge", "Delete")) }
+            IconButton({ board.chosen = emptySet() }) { Icon(Icons.Rounded.Close, tr("Închide selecția", "Close the selection")) }
         }
     }
     if (coloring) ModalBottomSheet({ coloring = false }) {

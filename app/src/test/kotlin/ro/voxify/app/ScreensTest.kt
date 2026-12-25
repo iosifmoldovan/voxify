@@ -34,6 +34,8 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.net.Uri
+import androidx.compose.ui.test.swipe
+import ro.voxify.app.data.Paper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,7 +92,7 @@ import ro.voxify.core.Position
 /** Opens every screen with a believable library. The pictures land in build/screens, to be looked at. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = VoxifyApp::class, qualifiers = "w393dp-h851dp-xhdpi")
+@Config(application = VoxifyApp::class, qualifiers = "ro-rRO-w393dp-h851dp-xhdpi")
 class ScreensTest {
     @get:Rule val compose = createComposeRule()
     private val app get() = context.app
@@ -129,11 +131,11 @@ class ScreensTest {
     @Before fun phoneVoice() {
         // The start-up provider that does this on a phone does not run here.
         runCatching { WorkManager.initialize(context, Configuration.Builder().build()) }
-        run { app.settings.update { Settings(naturalVoice = false) } }
+        run { app.settings.update { Settings(naturalVoice = false, pdfTurn = PageTurn.SCROLL, pdfAsPages = false) } }
     }
 
     private fun fill() {
-        run { app.settings.update { Settings(naturalVoice = false) } }
+        run { app.settings.update { Settings(naturalVoice = false, pdfTurn = PageTurn.SCROLL, pdfAsPages = false) } }
         val titles = listOf(
             Triple("Amintiri din copilărie", "Ion Creangă", 0xFF2E7D6B.toInt()), Triple("Pădurea spânzuraților", "Liviu Rebreanu", 0xFF7A3B2E.toInt()), Triple("Baltagul", "Mihail Sadoveanu", null),
             Triple("Enigma Otiliei", "George Călinescu", 0xFF6A4C8C.toInt()), Triple("Călătoria pelerinului", "John Bunyan", 0xFF2F4B73.toInt()), Triple("Moara cu noroc", "Ioan Slavici", null),
@@ -357,6 +359,46 @@ class ScreensTest {
         run { val p = app.db.ink().pagesOf(id).single().page; PdfExtractor.render(copy, p, 700) }.let { b -> File("build/screens/54-export.jpg").outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
     }
 
+    @Test fun `the pages of a PDF are turned one by one`() {
+        val id = importPdf()
+        run { app.settings.update { it.copy(pdfTurn = PageTurn.PAGES, pdfAsPages = true) }; app.library.moveTo(id, positionOf(app.library.open(id)!!.content, true, 5), Source.EYES) }
+        start(dark = false)
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { text("Citește").performClick() }
+        fun at(page: Int) { repeat(8) { compose.mainClock.advanceTimeBy(300); waitABit() }; first(hasText("$page / 49")).assertExists() }
+        fun tap(x: Float) { open { compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(percentOffset(x, 0.45f)) } }; repeat(8) { compose.mainClock.advanceTimeBy(300); waitABit() } }
+        at(6)
+        repeat(100) { waitABit() }
+        shot("90-turned-bars")
+        tap(0.92f)
+        assertTrue("bars went away", compose.onAllNodes(hasText("7 / 49")).fetchSemanticsNodes().isEmpty())
+        repeat(100) { waitABit() }
+        shot("91-turned")
+        tap(0.5f); at(7)
+        tap(0.08f); tap(0.5f); at(6)
+        open { compose.onAllNodes(isRoot()).onFirst().performTouchInput { swipe(percentOffset(0.8f, 0.45f), percentOffset(0.15f, 0.45f), 200) } }
+        repeat(8) { compose.mainClock.advanceTimeBy(300); waitABit() }
+        tap(0.5f); at(7)
+        run { app.settings.update { it.copy(paper = Paper.NIGHT) } }
+        repeat(100) { waitABit() }
+        shot("92-turned-night")
+        waitUntil("the place kept") { run { app.db.books().get(id)!! }.position == run { positionOf(app.library.open(id)!!.content, true, 6) } }
+    }
+
+    @Test fun `the car mode has only big buttons`() {
+        fill()
+        start(dark = false)
+        open { first(hasText("Ascultă")).performClick() }
+        compose.waitUntil(20_000) { waitABit(); app.player.now.value != null }
+        val before = run { app.db.notes().all().first() }.size
+        open { first(hasContentDescription("Mod mașină")).performClick() }
+        shot("93-car")
+        open { first(hasContentDescription("Pune un semn")).performClick() }
+        waitUntil("the mark") { run { app.db.notes().all().first() }.size == before + 1 }
+        open { first(hasContentDescription("Ieși din modul mașină")).performClick() }
+        assertTrue(compose.onAllNodes(hasContentDescription("Pune un semn")).fetchSemanticsNodes().isEmpty())
+    }
+
     @Test fun `words are marked with a pen and pages are turned`() {
         fill()
         run { app.settings.update { it.copy(turn = PageTurn.PAGES) } }
@@ -378,7 +420,7 @@ class ScreensTest {
         open { first(hasContentDescription("Scrie o notiță")).performClick() }
     }
 
-    @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun `a tablet shows the book and the notebook side by side`() {
+    @Test @Config(qualifiers = "ro-rRO-w1280dp-h800dp-land-mdpi") fun `a tablet shows the book and the notebook side by side`() {
         fill()
         run { app.settings.update { it.copy(turn = PageTurn.PAGES) } }
         start(dark = false)
@@ -391,6 +433,41 @@ class ScreensTest {
         val sheet = first(hasTestTag("sheet"))
         pen(sheet, *wave(0.3f, 0.2f)); pen(sheet, *wave(0.3f, 0.3f, 15))
         shot("73-tablet-side")
+    }
+
+    @Test fun `the whole app changes to English`() {
+        val file = File(context.cacheDir, "A Quiet Book.txt").apply { writeText((1..4).joinToString("\n\n") { "Chapter $it\n\n" + List(8) { "The road went on over the hills, and nobody was in a hurry that day. ".repeat(4) }.joinToString("\n\n") }) }
+        app.library.importAll(listOf(Uri.fromFile(file)))
+        run { app.library.importResults.first() }
+        start(dark = false)
+        // With the language of the phone, which is Romanian here.
+        open { first(hasContentDescription("Setări")).performClick() }
+        open { first(hasText("English") and hasClickAction()).performScrollTo().performClick() }
+        waitUntil("English") { Texts.english }
+        /** Everything on the screen is in English, seen or spoken. */
+        fun english(place: String) {
+            repeat(4) { compose.mainClock.advanceTimeBy(300); waitABit() }
+            val words = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes().flatMap { n ->
+                n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } + n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription).orEmpty()
+            }
+            // The last one is said by Android, in the language of the phone here.
+            val romanian = words.filter { w -> w != "Română" && w != "Închide foaia" && (w.any { it in "ăâîșțĂÂÎȘȚ„" } || Regex("\\b(carte|pagini|din|citit|pentru|toate|minute pe|Caiet|Gata|Nume)\\b").containsMatchIn(w)) }
+            assertTrue("$place: $romanian", romanian.isEmpty() && words.isNotEmpty())
+        }
+        first(hasText("Reading voice")).assertExists()
+        english("settings")
+        shot("86-english-settings")
+        open { first(hasContentDescription("Back")).performClick() }
+        english("home")
+        shot("87-english-home")
+        for (tab in listOf("tab-plan", "tab-notes", "tab-library")) { open { first(hasTestTag(tab)).performClick() }; english(tab) }
+        open { first(hasText("A Quiet Book")).performClick() }
+        english("book")
+        shot("88-english-book")
+        open { first(hasText("Read")).performClick() }
+        english("reader")
+        open { first(hasContentDescription("Text appearance")).performClick() }
+        english("text")
     }
 
     @Test fun `a chapter is chosen from the list in the player`() {

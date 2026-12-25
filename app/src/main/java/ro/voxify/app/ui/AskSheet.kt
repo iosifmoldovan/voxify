@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ro.voxify.app.Texts
 import ro.voxify.app.VoxifyApp
 import ro.voxify.app.ai.AiException
 import ro.voxify.app.ai.AiService
@@ -53,6 +54,7 @@ import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
+import ro.voxify.app.tr
 import ro.voxify.core.BookQuestion
 import ro.voxify.core.Position
 
@@ -72,15 +74,15 @@ class Asking(private val app: VoxifyApp, private val scope: CoroutineScope) {
             try {
                 val q = withContext(Dispatchers.Default) { make() }
                 question = q
-                if (settings.ai == AiService.CLAUDE_APP) { if (!Assistant.openClaude(app, q)) problem = "Aplicația Claude nu este instalată pe telefon." }
+                if (settings.ai == AiService.CLAUDE_APP) { if (!Assistant.openClaude(app, q)) problem = tr("Aplicația Claude nu este instalată pe telefon.", "The Claude app is not installed on this phone.") }
                 else answer = app.assistant.answer(q) { answer = it }
             } catch (e: AiException) { problem = e.message }
             busy = false
         }
     }
-    fun summary(open: OpenBook, chapter: Int, settings: Settings) = ask("Rezumat: ${open.content.chapters[chapter].title}", settings) { BookQuestion.summary(open.content, chapter) }
-    fun explain(open: OpenBook, passage: Selection, settings: Settings) = ask("Pasajul explicat", settings) { BookQuestion.explain(open.content, passage.from, passage.to) }
-    fun about(open: OpenBook, at: Position, words: String, settings: Settings) = ask(words, settings) { BookQuestion.ask(open.content, at, words) }
+    fun summary(open: OpenBook, chapter: Int, settings: Settings) = ask(tr("Rezumat: ${open.content.chapters[chapter].title}", "Summary: ${open.content.chapters[chapter].title}"), settings) { BookQuestion.summary(open.content, chapter, Texts.english) }
+    fun explain(open: OpenBook, passage: Selection, settings: Settings) = ask(tr("Pasajul explicat", "The passage explained"), settings) { BookQuestion.explain(open.content, passage.from, passage.to, Texts.english) }
+    fun about(open: OpenBook, at: Position, words: String, settings: Settings) = ask(words, settings) { BookQuestion.ask(open.content, at, words, Texts.english) }
 }
 
 @Composable
@@ -101,7 +103,7 @@ fun AskSheet(asking: Asking, book: Book, open: OpenBook, at: Position, settings:
 
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (title.isEmpty()) "Întreabă despre carte" else title, style = MaterialTheme.typography.titleMedium, maxLines = 3)
+            Text(if (title.isEmpty()) tr("Întreabă despre carte", "Ask about the book") else title, style = MaterialTheme.typography.titleMedium, maxLines = 3)
             if (busy && answer.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
             asking.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (answer.isNotEmpty()) Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -113,19 +115,19 @@ fun AskSheet(asking: Asking, book: Book, open: OpenBook, at: Position, settings:
                 }
                 if (!busy) Row {
                     TextButton({
-                        app.clip(book, "$title\n\n${answer.replace(Regex(" ?\\[\\d+]"), "")}", sources.firstOrNull()?.let { places[it - 1] } ?: at) { message("Pus în caietul cărții.") }
+                        app.clip(book, "$title\n\n${answer.replace(Regex(" ?\\[\\d+]"), "")}", sources.firstOrNull()?.let { places[it - 1] } ?: at) { message(tr("Pus în caietul cărții.", "Added to the book's notebook.")) }
                         onClose()
-                    }) { Text("Pune în caiet") }
+                    }) { Text(tr("Pune în caiet", "Add to notebook")) }
                 }
-                Text("Răspuns scris de AI. Verifică-l în pasajele de mai sus.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Răspuns scris de AI. Verifică-l în pasajele de mai sus.", "Written by AI. Check it against the passages above."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SuggestionChip({ asking.summary(open, at.chapter, settings) }, { Text("Rezumă capitolul") }) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { SuggestionChip({ asking.summary(open, at.chapter, settings) }, { Text(tr("Rezumă capitolul", "Summarise the chapter")) }) }
             OutlinedTextField(
-                typed, { typed = it }, Modifier.fillMaxWidth(), placeholder = { Text("De exemplu: unde se vorbește despre…?") }, maxLines = 4, shape = MaterialTheme.shapes.medium,
+                typed, { typed = it }, Modifier.fillMaxWidth(), placeholder = { Text(tr("De exemplu: unde se vorbește despre…?", "For example: where does it talk about…?")) }, maxLines = 4, shape = MaterialTheme.shapes.medium,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { question() }),
-                trailingIcon = { IconButton({ question() }, enabled = typed.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, "Întreabă") } },
+                trailingIcon = { IconButton({ question() }, enabled = typed.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, tr("Întreabă", "Ask")) } },
             )
-            Text("Pasajele potrivite din carte sunt trimise la ${if (settings.ai == AiService.CLAUDE_KEY || settings.ai == AiService.CLAUDE_APP) "Claude" else "OpenAI"}, cu contul tău.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Pasajele potrivite din carte sunt trimise la ${if (settings.ai == AiService.CLAUDE_KEY || settings.ai == AiService.CLAUDE_APP) "Claude" else "OpenAI"}, cu contul tău.", "The relevant passages of the book are sent to ${if (settings.ai == AiService.CLAUDE_KEY || settings.ai == AiService.CLAUDE_APP) "Claude" else "OpenAI"}, using your account."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

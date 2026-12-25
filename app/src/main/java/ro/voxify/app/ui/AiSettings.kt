@@ -35,6 +35,7 @@ import ro.voxify.app.ai.AiService
 import ro.voxify.app.ai.Assistant
 import ro.voxify.app.app
 import ro.voxify.app.data.Settings
+import ro.voxify.app.tr
 
 /** Which of the reader's own accounts answers questions about books. */
 @Composable
@@ -46,46 +47,46 @@ fun AiSettings(settings: Settings) = Column(verticalArrangement = Arrangement.sp
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var signing by remember { mutableStateOf<Job?>(null) }
     fun set(change: (Settings) -> Settings) { app.scope.launch { app.settings.update(change) } }
-    Text("Rezumate, explicații și întrebări despre cărți, cu contul tău. Fără cont, butoanele nu apar în aplicație.", color = muted)
+    Text(tr("Rezumate, explicații și întrebări despre cărți, cu contul tău. Fără cont, butoanele nu apar în aplicație.", "Summaries, explanations and questions about your books, using your own account. Without an account, the buttons don't appear in the app."), color = muted)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AiService.entries.forEach { s -> FilterChip(settings.ai == s, { set { it.copy(ai = s, aiModel = "") } }, { Text(s.label) }) }
     }
     when (val service = settings.ai) {
         AiService.NONE -> {}
-        AiService.CLAUDE_APP -> Text("Întrebarea și pasajele se deschid în aplicația Claude, unde folosești abonamentul tău. Claude nu permite altor aplicații să se conecteze direct la abonament.", style = MaterialTheme.typography.bodySmall, color = muted)
+        AiService.CLAUDE_APP -> Text(tr("Întrebarea și pasajele se deschid în aplicația Claude, unde folosești abonamentul tău. Claude nu permite altor aplicații să se conecteze direct la abonament.", "The question and the passages open in the Claude app, where you use your own subscription. Claude doesn't let other apps connect to a subscription directly."), style = MaterialTheme.typography.bodySmall, color = muted)
         AiService.CHATGPT -> {
-            if (settings.hasAi) TextButton({ app.scope.launch { app.chatGpt.signOut() } }) { Text("Deconectează contul", color = MaterialTheme.colorScheme.error) }
+            if (settings.hasAi) TextButton({ app.scope.launch { app.chatGpt.signOut() } }) { Text(tr("Deconectează contul", "Disconnect the account"), color = MaterialTheme.colorScheme.error) }
             else if (signing?.isActive == true) {
-                Text("Conectează-te în pagina ChatGPT care s-a deschis, apoi întoarce-te aici.", color = muted)
-                TextButton({ signing?.cancel(); signing = null }) { Text("Renunță") }
+                Text(tr("Conectează-te în pagina ChatGPT care s-a deschis, apoi întoarce-te aici.", "Sign in on the ChatGPT page that opened, then come back here."), color = muted)
+                TextButton({ signing?.cancel(); signing = null }) { Text(tr("Renunță", "Cancel")) }
             } else Button({
                 signing = app.scope.launch {
                     try {
                         val who = app.chatGpt.signIn { page -> browse(context, page) }
-                        message("Conectat${if (who.isEmpty()) "" else " ca $who"}.")
-                    } catch (e: CancellationException) { throw e } catch (e: AiException) { message(e.message!!) } catch (_: java.io.IOException) { message("Conectarea nu a reușit. Încearcă din nou.") }
+                        message(tr("Conectat${if (who.isEmpty()) "" else " ca $who"}.", "Connected${if (who.isEmpty()) "" else " as $who"}."))
+                    } catch (e: CancellationException) { throw e } catch (e: AiException) { message(e.message!!) } catch (_: java.io.IOException) { message(tr("Conectarea nu a reușit. Încearcă din nou.", "The sign-in failed. Try again.")) }
                     signing = null
                 }
-            }) { Text("Continuă cu ChatGPT") }
-            Text("Te conectezi pe pagina OpenAI; Voxify nu vede parola. Întrebările se scad din planul tău, iar limita pentru Voxify o alegi în ChatGPT.", style = MaterialTheme.typography.bodySmall, color = muted)
+            }) { Text(tr("Continuă cu ChatGPT", "Continue with ChatGPT")) }
+            Text(tr("Te conectezi pe pagina OpenAI; Voxify nu vede parola. Întrebările se scad din planul tău, iar limita pentru Voxify o alegi în ChatGPT.", "You sign in on OpenAI's page; Voxify never sees your password. Questions count towards your plan, and you set the limit for Voxify in ChatGPT."), style = MaterialTheme.typography.bodySmall, color = muted)
         }
         AiService.OPENAI_KEY, AiService.CLAUDE_KEY -> {
             val name = if (service == AiService.CLAUDE_KEY) Assistant.CLAUDE else Assistant.OPENAI
-            if (settings.hasAi) TextButton({ app.scope.launch { app.settings.setSecret(name, null) } }) { Text("Șterge cheia de pe telefon", color = MaterialTheme.colorScheme.error) }
+            if (settings.hasAi) TextButton({ app.scope.launch { app.settings.setSecret(name, null) } }) { Text(tr("Șterge cheia de pe telefon", "Delete the key from this phone"), color = MaterialTheme.colorScheme.error) }
             else key(service) {
                 val typed = rememberTextFieldState()
-                OutlinedButton({ links.openUri(if (service == AiService.CLAUDE_KEY) "https://platform.claude.com/settings/keys" else "https://platform.openai.com/api-keys") }) { Text("Creează o cheie") }
-                OutlinedSecureTextField(typed, Modifier.fillMaxWidth(), label = { Text("Cheia API") })
-                Button({ val k = typed.text.toString(); typed.clearText(); app.scope.launch { app.settings.setSecret(name, k) } }, enabled = typed.text.isNotBlank()) { Text("Salvează") }
+                OutlinedButton({ links.openUri(if (service == AiService.CLAUDE_KEY) "https://platform.claude.com/settings/keys" else "https://platform.openai.com/api-keys") }) { Text(tr("Creează o cheie", "Create a key")) }
+                OutlinedSecureTextField(typed, Modifier.fillMaxWidth(), label = { Text(tr("Cheia API", "API key")) })
+                Button({ val k = typed.text.toString(); typed.clearText(); app.scope.launch { app.settings.setSecret(name, k) } }, enabled = typed.text.isNotBlank()) { Text(tr("Salvează", "Save")) }
             }
-            Text("Cheia rămâne criptată pe telefon. Folosirea ei se plătește separat de abonament.", style = MaterialTheme.typography.bodySmall, color = muted)
+            Text(tr("Cheia rămâne criptată pe telefon. Folosirea ei se plătește separat de abonament.", "The key stays encrypted on your phone. Its use is billed separately from any subscription."), style = MaterialTheme.typography.bodySmall, color = muted)
         }
     }
     if (settings.ai.answers && settings.hasAi) {
         var trouble by remember { mutableStateOf<String?>(null) }
         val models by produceState<List<AiModel>?>(null, settings.ai) { trouble = null; value = try { app.assistant.models() } catch (e: AiException) { trouble = e.message; emptyList() } }
-        Text("Modelul", style = MaterialTheme.typography.titleSmall)
-        if (models == null) Text("Caut modelele contului…", color = muted)
+        Text(tr("Modelul", "Model"), style = MaterialTheme.typography.titleSmall)
+        if (models == null) Text(tr("Caut modelele contului…", "Looking up the account's models…"), color = muted)
         trouble?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             models.orEmpty().take(8).forEachIndexed { i, m -> FilterChip(settings.aiModel == m.id || (settings.aiModel.isEmpty() && i == 0), { set { it.copy(aiModel = m.id) } }, { Text(m.label) }) }

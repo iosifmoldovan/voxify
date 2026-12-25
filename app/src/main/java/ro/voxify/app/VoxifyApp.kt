@@ -2,6 +2,7 @@ package ro.voxify.app
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import androidx.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,8 +59,15 @@ class VoxifyApp : Application() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        scope.launch { Texts.use(settings.now().language) }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        Texts.use(AppLanguage.SYSTEM)
+        scope.launch { settings.flow.collect { Texts.use(it.language) } }
         scope.launch { library.books.collect { all -> fingerprints = all.associate { it.id to it.fingerprint } } }
     }
 }

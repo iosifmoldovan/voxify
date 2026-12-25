@@ -98,6 +98,7 @@ import ro.voxify.app.data.NoteKind
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
 import ro.voxify.app.player.NowPlaying
+import ro.voxify.app.tr
 import ro.voxify.core.Block
 import ro.voxify.core.Passage
 import ro.voxify.core.Position
@@ -120,10 +121,12 @@ fun ReaderScreen(id: String, at: Position?, nav: NavHostController, settings: Se
     val opened = openedBook(id)
     val open = opened?.getOrNull()
     if (book == null || open == null) {
-        ReaderWait(nav, if (books != null && book == null) "Cartea nu mai este în bibliotecă." else if (opened != null) "Cartea nu poate fi deschisă. Șterge-o și adaug-o din nou." else null)
+        ReaderWait(nav, if (books != null && book == null) tr("Cartea nu mai este în bibliotecă.", "This book is no longer in your library.") else if (opened != null) tr("Cartea nu poate fi deschisă. Șterge-o și adaug-o din nou.", "This book can't be opened. Delete it and add it again.") else null)
         return
     }
-    var asPages by rememberSaveable { mutableStateOf(!book.hasText || page != null) }
+    var asPages by rememberSaveable { mutableStateOf(!book.hasText || page != null || (book.format == BookFormat.PDF && open.content.bible == null && settings.pdfAsPages)) }
+    // A PDF opens the way the last one was left.
+    fun show(pages: Boolean) { asPages = pages; if (open.content.bible == null) app.scope.launch { app.settings.update { it.copy(pdfAsPages = pages) } } }
     var goTo by remember { mutableStateOf<Visit?>(null) }
     val wide = LocalConfiguration.current.screenWidthDp >= 840
     /** The notebook open beside the book, on screens with room for both. */
@@ -139,8 +142,8 @@ fun ReaderScreen(id: String, at: Position?, nav: NavHostController, settings: Se
                     place.relocate(remember(open) { Relocation(shown[0].content, open.content) })
                     shown[0] = open
                 }
-                if (asPages) PagesReader(book, open, place, nav, settings, goTo, ::notebook, onText = { asPages = false }.takeIf { book.hasText })
-                else TextReader(book, open, place, followed = at == null, nav, settings, goTo, ::notebook) { asPages = true }
+                if (asPages) PagesReader(book, open, place, nav, settings, goTo, ::notebook, onText = { show(false) }.takeIf { book.hasText })
+                else TextReader(book, open, place, followed = at == null, nav, settings, goTo, ::notebook) { show(true) }
             }
         }
         beside?.takeIf { wide }?.let { id ->
@@ -149,7 +152,7 @@ fun ReaderScreen(id: String, at: Position?, nav: NavHostController, settings: Se
                 Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(Modifier.fillMaxWidth().windowInsetsPadding(safe(WindowInsetsSides.Top + WindowInsetsSides.End)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         content()
-                        IconButton({ beside = null }) { Icon(Icons.Rounded.Close, "Închide caietul") }
+                        IconButton({ beside = null }) { Icon(Icons.Rounded.Close, tr("Închide caietul", "Close the notebook")) }
                     }
                 }
             }) { link, bookId -> if (bookId == book.id) goTo = Visit(link.position) else nav.reader(bookId, link.position) }
@@ -329,7 +332,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
             ) { ChapterEnd(chapters.getOrNull(chapter + 1)?.title, colors) { turn(Position(chapter + 1)) } }
             else LazyColumn(Modifier.navigationBarsPadding().fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal)), list, contentPadding = PaddingValues(top = 84.dp, bottom = 130.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 item {
-                    if (chapter > 0) TextButton({ jump(Position(chapter - 1)) }) { Text("Capitolul anterior", color = colors.faint) }
+                    if (chapter > 0) TextButton({ jump(Position(chapter - 1)) }) { Text(tr("Capitolul anterior", "Previous chapter"), color = colors.faint) }
                 }
                 itemsIndexed(pane.blocks, key = { _, b -> scrolled.key(b.index) }) { _, (index, block) ->
                     DisposableEffect(index) { onDispose { spots.forget(index) } }
@@ -338,23 +341,23 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
                 item { ChapterEnd(chapters.getOrNull(chapter + 1)?.title, colors) { turn(Position(chapter + 1)) } }
             }
             if (pane is PagedPane && !barShown) Text(chapters[chapter].title, Modifier.align(Alignment.TopCenter).padding(insets).padding(top = 20.dp, start = 40.dp, end = 40.dp), color = colors.faint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (pane is PagedPane && !chrome && selection == null && voice == null && pager.currentPage < pane.openings) Text("${pager.currentPage + 1} din ${pane.openings}", Modifier.align(Alignment.BottomCenter).padding(insets).padding(bottom = 22.dp), color = colors.faint, style = MaterialTheme.typography.bodySmall)
+            if (pane is PagedPane && !chrome && selection == null && voice == null && pager.currentPage < pane.openings) Text(tr("${pager.currentPage + 1} din ${pane.openings}", "${pager.currentPage + 1} of ${pane.openings}"), Modifier.align(Alignment.BottomCenter).padding(insets).padding(bottom = 22.dp), color = colors.faint, style = MaterialTheme.typography.bodySmall)
             if (selection != null) SelectionKnobs(MaterialTheme.colorScheme.primary) { hostNow.ends() }
         }
 
         AnimatedVisibility(barShown, Modifier.align(Alignment.TopCenter), enter = slideInVertically { -it }, exit = slideOutVertically { -it }) {
             ReaderBar(nav) {
-                Column(Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Alege capitolul") { sheet = "chapters" }.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                Column(Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable(onClickLabel = tr("Alege capitolul", "Choose a chapter")) { sheet = "chapters" }.padding(horizontal = 6.dp, vertical = 8.dp)) {
                     Text(chapters[chapter].title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(left(open, place.position, percent(book.progress)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val tight = settings.hasAi && book.format == BookFormat.PDF && LocalConfiguration.current.screenWidthDp < 600
-                if (book.format == BookFormat.PDF && !tight) IconButton(onPages) { Icon(Icons.Rounded.PictureAsPdf, "Pagina originală") }
-                IconButton(onNotebook) { Icon(Icons.Rounded.Draw, "Caietul cărții") }
-                if (settings.hasAi) IconButton({ sheet = "ask" }) { Icon(Icons.Rounded.AutoAwesome, "Întreabă despre carte") }
-                IconButton({ sheet = "search" }) { Icon(Icons.Rounded.Search, "Caută în carte") }
-                if (tight) MoreMenu("Pagina originală" to onPages, "Aspectul textului" to { sheet = "text" })
-                else IconButton({ sheet = "text" }) { Icon(Icons.Rounded.FormatSize, "Aspectul textului") }
+                if (book.format == BookFormat.PDF && !tight) IconButton(onPages) { Icon(Icons.Rounded.PictureAsPdf, tr("Pagina originală", "Original page")) }
+                IconButton(onNotebook) { Icon(Icons.Rounded.Draw, tr("Caietul cărții", "The book's notebook")) }
+                if (settings.hasAi) IconButton({ sheet = "ask" }) { Icon(Icons.Rounded.AutoAwesome, tr("Întreabă despre carte", "Ask about the book")) }
+                IconButton({ sheet = "search" }) { Icon(Icons.Rounded.Search, tr("Caută în carte", "Search in the book")) }
+                if (tight) MoreMenu(tr("Pagina originală", "Original page") to onPages, tr("Aspectul textului", "Text appearance") to { sheet = "text" })
+                else IconButton({ sheet = "text" }) { Icon(Icons.Rounded.FormatSize, tr("Aspectul textului", "Text appearance")) }
             }
         }
 
@@ -363,8 +366,8 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
             val back = place.back
             if (chosen == null && voice?.isActive == true && !follow) Button(
                 { follow = true }, Modifier.padding(bottom = 10.dp), colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary),
-            ) { Text("Revino la voce") }
-            else if (chosen == null && back != null && chrome) Button({ turn(back) }, Modifier.padding(bottom = 10.dp)) { Text("Revino unde ai rămas (${percent(open.index.progress(back))})") }
+            ) { Text(tr("Revino la voce", "Back to the voice")) }
+            else if (chosen == null && back != null && chrome) Button({ turn(back) }, Modifier.padding(bottom = 10.dp)) { Text(tr("Revino unde ai rămas (${percent(open.index.progress(back))})", "Back to where you were (${percent(open.index.progress(back))})")) }
             when {
                 chosen != null -> {
                     val blocks = chapters[chapter].blocks
@@ -378,9 +381,9 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
                             onClose = done {},
                             onColor = { c, style -> app.scope.launch { app.library.addNote(note(chosen, NoteKind.HIGHLIGHT, c, style)) }; selection = null },
                             onNote = done { noting = note(chosen, NoteKind.NOTE, settings.lastColor, MarkStyle.MARKER) },
-                            onClip = done { app.clip(book, quote, chosen.from) { message("Pus în caietul cărții.") } },
+                            onClip = done { app.clip(book, quote, chosen.from) { message(tr("Pus în caietul cărții.", "Added to the book's notebook.")) } },
                             onCorrect = done { correcting = chosen.from.block }.takeIf { chosen.from.block == chosen.to.block },
-                            onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Citat", quote))) } },
+                            onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(tr("Citat", "Quote"), quote))) } },
                             onListen = done { app.player.play(book, chosen.from) },
                             onMeaning = { meaning = quote; selection = null },
                             onExplain = done { asking.explain(open, chosen, settings); sheet = "ask" }.takeIf { settings.hasAi },
@@ -408,7 +411,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
     correcting?.let { index ->
         val block = chapters[chapter].blocks.getOrNull(index)
         if (block == null) correcting = null
-        else CorrectionDialog(block.text, { correcting = null }) { text -> correcting = null; app.scope.launch { app.library.correct(book.id, chapter, index, text) }; message("Am corectat textul. Vocea îl citește de acum așa.") }
+        else CorrectionDialog(block.text, { correcting = null }) { text -> correcting = null; app.scope.launch { app.library.correct(book.id, chapter, index, text) }; message(tr("Am corectat textul. Vocea îl citește de acum așa.", "The text is corrected. The voice reads it this way from now on.")) }
     }
     passage?.let { PassageSheet(it, book, nav, { passage = null }, if (open.content.bible != null) ::jump else null) }
     meaning?.let { WordSheet(it, book.lang) { meaning = null } }
@@ -420,7 +423,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
 private fun left(open: OpenBook, at: Position, done: String): String {
     val end = open.index.chapterStarts[at.chapter] + open.index.chapterLength(at.chapter)
     val minutes = ((end - open.index.charsBefore(at)).toFloat() / ReadingPlan.CHARS_PER_MINUTE).roundToInt()
-    return "$done · " + if (minutes < 1) "Capitole" else "încă $minutes min în capitol"
+    return "$done · " + if (minutes < 1) tr("Capitole", "Chapters") else tr("încă $minutes min în capitol", "$minutes min left in chapter")
 }
 
 /** Long texts cut at the ends of lines or sentences, so that each piece fits on a sheet. */
@@ -457,7 +460,7 @@ private fun FollowVoice(voice: NowPlaying?, place: Place, pane: Pane, follow: Bo
 @Composable
 private fun ChapterEnd(next: String?, colors: Page, onNext: () -> Unit) = Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     if (next != null) Button(onNext) { Text(next, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    else Text("Ai ajuns la final.", color = colors.ink, fontFamily = Literata, fontSize = 20.sp)
+    else Text(tr("Ai ajuns la final.", "You've reached the end."), color = colors.ink, fontFamily = Literata, fontSize = 20.sp)
 }
 
 @Composable
@@ -467,7 +470,7 @@ fun ReaderPlayer(bookId: String, skipSeconds: Int, onOpen: () -> Unit, onToggle:
 }
 
 @Composable
-fun ListenButton(onClick: () -> Unit) = Button(
-    onClick, Modifier.navigationBarsPadding().padding(bottom = 14.dp),
+fun ListenButton(modifier: Modifier = Modifier.navigationBarsPadding().padding(bottom = 14.dp), onClick: () -> Unit) = Button(
+    onClick, modifier,
     colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer),
-) { Icon(Icons.Rounded.Headphones, null, Modifier.size(20.dp)); Text("Ascultă de aici", Modifier.padding(start = 8.dp)) }
+) { Icon(Icons.Rounded.Headphones, null, Modifier.size(20.dp)); Text(tr("Ascultă de aici", "Listen from here"), Modifier.padding(start = 8.dp)) }

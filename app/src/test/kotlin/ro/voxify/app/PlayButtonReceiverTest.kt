@@ -13,7 +13,7 @@ import ro.voxify.app.player.PlayButtonReceiver
 import ro.voxify.core.Lang
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = VoxifyApp::class)
+@Config(application = VoxifyApp::class, qualifiers = "ro-rRO")
 class PlayButtonReceiverTest {
     private val world = World()
     private val books = context.app.db.books()

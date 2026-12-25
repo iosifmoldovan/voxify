@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.OpenBook
+import ro.voxify.app.tr
 import ro.voxify.core.Bible
 import ro.voxify.core.BibleReferences
 import ro.voxify.core.BookContent
@@ -75,8 +76,8 @@ fun PassageSheet(passage: Passage, from: Book, nav: NavHostController, onClose: 
             val open = bible
             val verses = open?.let { Bible.verses(it.content, passage) }
             when {
-                open == null -> Text("Deschid Biblia…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                verses.isNullOrEmpty() -> Text("Versetul acesta nu este în Biblia din bibliotecă. Trimiterea poate avea o greșeală de tipar.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                open == null -> Text(tr("Deschid Biblia…", "Opening the Bible…"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                verses.isNullOrEmpty() -> Text(tr("Versetul acesta nu este în Biblia din bibliotecă. Trimiterea poate avea o greșeală de tipar.", "This verse is not in the Bible in your library. The reference may have a misprint."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> SelectionContainer(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     Text(
                         buildAnnotatedString {
@@ -92,15 +93,15 @@ fun PassageSheet(passage: Passage, from: Book, nav: NavHostController, onClose: 
             }
             val at = open?.let { Bible.find(it.content, passage) }
             if (open != null && at != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ onClose(); if (onJump != null) onJump(at) else nav.reader(open.id, at) }) { Text("Deschide capitolul") }
-                OutlinedButton({ onClose(); app.scope.launch { app.db.books().get(open.id)?.let { app.player.play(it, at) } } }) { Text("Ascultă") }
+                Button({ onClose(); if (onJump != null) onJump(at) else nav.reader(open.id, at) }) { Text(tr("Deschide capitolul", "Open the chapter")) }
+                OutlinedButton({ onClose(); app.scope.launch { app.db.books().get(open.id)?.let { app.player.play(it, at) } } }) { Text(tr("Ascultă", "Listen")) }
                 OutlinedButton({
                     onClose()
                     app.scope.launch {
                         val book = app.db.books().get(open.id) ?: return@launch
-                        app.clip(book, verses.orEmpty().joinToString("\n") + "\n" + passage.label, at, into = from) { message("Pus în caietul cărții.") }
+                        app.clip(book, verses.orEmpty().joinToString("\n") + "\n" + passage.label, at, into = from) { message(tr("Pus în caietul cărții.", "Added to the book's notebook.")) }
                     }
-                }) { Text("Pune în caiet") }
+                }) { Text(tr("Pune în caiet", "Add to notebook")) }
             }
         }
     }
@@ -116,8 +117,8 @@ fun BibleSheet(content: BookContent, current: Int, onClose: () -> Unit, onPick: 
         val b = book
         val c = chapter
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (b != null) IconButton({ if (c != null) chapter = null else book = null }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Înapoi") }
-            Text(if (b == null) "Alege cartea" else if (c == null) Bible.names[b] else "${Bible.names[b]} $c", Modifier.padding(horizontal = 12.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
+            if (b != null) IconButton({ if (c != null) chapter = null else book = null }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Înapoi", "Back")) }
+            Text(if (b == null) tr("Alege cartea", "Choose a book") else if (c == null) Bible.names[b] else "${Bible.names[b]} $c", Modifier.padding(horizontal = 12.dp, vertical = 12.dp), style = MaterialTheme.typography.titleLarge)
         }
         LazyVerticalGrid(
             GridCells.Adaptive(if (b == null) 108.dp else 56.dp), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
@@ -125,18 +126,18 @@ fun BibleSheet(content: BookContent, current: Int, onClose: () -> Unit, onPick: 
         ) {
             fun title(text: String) = item(span = { GridItemSpan(maxLineSpan) }) { Text(text, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             if (b == null) {
-                title("Vechiul Testament")
+                title(tr("Vechiul Testament", "Old Testament"))
                 items(Bible.NEW) { i -> Cell(Bible.names[i], i == here.first) { if (Bible.chapters[i] == 1) chapter = 1; book = i } }
-                title("Noul Testament")
+                title(tr("Noul Testament", "New Testament"))
                 items(66 - Bible.NEW) { n -> (n + Bible.NEW).let { i -> Cell(Bible.names[i], i == here.first) { if (Bible.chapters[i] == 1) chapter = 1; book = i } } }
             } else if (c == null) {
-                title("Capitolul")
+                title(tr("Capitolul", "Chapter"))
                 items(Bible.chapters[b]) { i -> Cell("${i + 1}", b == here.first && i + 1 == here.second) { chapter = i + 1 } }
             } else {
                 val at = content.bible!![b] + c - 1
                 val verses = content.chapters[at].blocks.mapIndexedNotNull { i, block -> block.verse?.let { it to i } }
-                item(span = { GridItemSpan(maxLineSpan) }) { Button({ onPick(Position(at)) }, Modifier.fillMaxWidth()) { Text("Tot capitolul") } }
-                title("Versetul")
+                item(span = { GridItemSpan(maxLineSpan) }) { Button({ onPick(Position(at)) }, Modifier.fillMaxWidth()) { Text(tr("Tot capitolul", "Whole chapter")) } }
+                title(tr("Versetul", "Verse"))
                 items(verses.size) { i -> Cell("${verses[i].first}", false) { onPick(Position(at, verses[i].second)) } }
             }
         }

@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ro.voxify.app.app
 import ro.voxify.app.data.Notebook
+import ro.voxify.app.tr
 
 fun NavHostController.notebook(id: Long, sheet: Long? = null) = navigate("notebook/$id" + (sheet?.let { "?sheet=$it" } ?: "")) { launchSingleTop = true }
 
@@ -77,21 +78,21 @@ fun NotebookList(nav: NavHostController, padding: PaddingValues) {
     ) {
         if (notebooks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Caută și în scrisul de mână") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true, shape = RoundedCornerShape(14.dp))
-                if (query.isNotEmpty() && canRead == false) TextButton({ fetching = true }) { Text("Pornește căutarea în scrisul de mână") }
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(tr("Caută și în scrisul de mână", "Search, handwriting included")) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true, shape = RoundedCornerShape(14.dp))
+                if (query.isNotEmpty() && canRead == false) TextButton({ fetching = true }) { Text(tr("Pornește căutarea în scrisul de mână", "Turn on handwriting search")) }
             }
         }
         if (query.isBlank()) item {
             Column(Modifier.clip(MaterialTheme.shapes.medium).clickable(role = Role.Button) {
                 app.scope.launch {
-                    val id = app.notebooks.create("Schițe, " + LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ro"))))
+                    val id = app.notebooks.create(tr("Schițe, ", "Sketches, ") + LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM", ro.voxify.app.Texts.locale)))
                     nav.notebook(id)
                 }
             }) {
                 Surface(
                     Modifier.fillMaxWidth().aspectRatio(0.707f), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer,
                 ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null, Modifier.size(40.dp)) } }
-                Text("Foaie nouă", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+                Text(tr("Foaie nouă", "New sheet"), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
             }
         }
         items(shown, key = { it.id }) { n ->
@@ -100,10 +101,10 @@ fun NotebookList(nav: NavHostController, padding: PaddingValues) {
             val look by produceState<ImageBitmap?>(null, first?.id, n.updatedAt) {
                 value = first?.let { app.db.ink().sheet(it.id) }?.let { s -> withContext(Dispatchers.Default) { app.painter.another().render(s, 320).asImageBitmap() } }
             }
-            Column(Modifier.clip(MaterialTheme.shapes.medium).combinedClickable(onLongClickLabel = "Schimbă numele sau șterge", onLongClick = { renaming = n }) { nav.notebook(n.id, hits[n.id]?.firstOrNull()?.id) }) {
+            Column(Modifier.clip(MaterialTheme.shapes.medium).combinedClickable(onLongClickLabel = tr("Schimbă numele sau șterge", "Rename or delete"), onLongClick = { renaming = n }) { nav.notebook(n.id, hits[n.id]?.firstOrNull()?.id) }) {
                 Box(Modifier.fillMaxWidth().aspectRatio(0.707f).clip(MaterialTheme.shapes.medium).background(Color.White)) { look?.let { Image(it, null, Modifier.fillMaxSize()) } }
                 Text(n.title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(if (mine.size == 1) "O foaie" else "${mine.size} foi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (mine.size == 1) tr("O foaie", "1 sheet") else tr("${mine.size} foi", "${mine.size} sheets"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -117,12 +118,12 @@ private fun NotebookDialog(notebook: Notebook, onClose: () -> Unit) {
     var title by rememberSaveable { mutableStateOf(notebook.title) }
     var sure by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
-        onClose, title = { Text(if (sure) "Ștergi caietul?" else "Caiet") },
-        text = { if (sure) Text("„${notebook.title}” și toate foile lui se șterg definitiv.") else OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Nume") }) },
+        onClose, title = { Text(if (sure) tr("Ștergi caietul?", "Delete the notebook?") else tr("Caiet", "Notebook")) },
+        text = { if (sure) Text(tr("„${notebook.title}” și toate foile lui se șterg definitiv.", "“${notebook.title}” and all its sheets are deleted for good.")) else OutlinedTextField(title, { title = it }, singleLine = true, label = { Text(tr("Nume", "Name")) }) },
         confirmButton = {
-            if (sure) TextButton({ app.scope.launch { app.notebooks.delete(notebook) }; onClose() }) { Text("Șterge", color = MaterialTheme.colorScheme.error) }
-            else TextButton({ app.scope.launch { app.notebooks.rename(notebook, title) }; onClose() }) { Text("Salvează") }
+            if (sure) TextButton({ app.scope.launch { app.notebooks.delete(notebook) }; onClose() }) { Text(tr("Șterge", "Delete"), color = MaterialTheme.colorScheme.error) }
+            else TextButton({ app.scope.launch { app.notebooks.rename(notebook, title) }; onClose() }) { Text(tr("Salvează", "Save")) }
         },
-        dismissButton = { if (!sure) TextButton({ sure = true }) { Text("Șterge caietul", color = MaterialTheme.colorScheme.error) }; TextButton(onClose) { Text("Renunță") } },
+        dismissButton = { if (!sure) TextButton({ sure = true }) { Text(tr("Șterge caietul", "Delete the notebook"), color = MaterialTheme.colorScheme.error) }; TextButton(onClose) { Text(tr("Renunță", "Cancel")) } },
     )
 }

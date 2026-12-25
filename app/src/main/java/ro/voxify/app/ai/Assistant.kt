@@ -27,11 +27,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import ro.voxify.app.data.SettingsStore
+import ro.voxify.app.tr
 import ro.voxify.core.BookQuestion
 
 /** Whose account answers questions about books. It is always the reader's own. */
-enum class AiService(val label: String) {
-    NONE("Fără AI"), CHATGPT("Contul ChatGPT"), OPENAI_KEY("Cheie OpenAI"), CLAUDE_KEY("Cheie Claude"), CLAUDE_APP("Aplicația Claude");
+enum class AiService(private val ro: String, private val en: String) {
+    NONE("Fără AI", "No AI"), CHATGPT("Contul ChatGPT", "ChatGPT account"), OPENAI_KEY("Cheie OpenAI", "OpenAI key"), CLAUDE_KEY("Cheie Claude", "Claude key"), CLAUDE_APP("Aplicația Claude", "Claude app");
+    val label get() = tr(ro, en)
     /** Answers here; the others open another app. */
     val answers get() = this == CHATGPT || this == OPENAI_KEY || this == CLAUDE_KEY
     val needsKey get() = this == OPENAI_KEY || this == CLAUDE_KEY
@@ -49,7 +51,7 @@ class Assistant(private val settings: SettingsStore, private val account: ChatGp
     suspend fun answer(question: BookQuestion, onText: (String) -> Unit): String {
         val now = settings.now()
         val service = now.ai
-        val model = now.aiModel.ifEmpty { models().firstOrNull()?.id ?: throw AiException("Contul nu are niciun model disponibil.") }
+        val model = now.aiModel.ifEmpty { models().firstOrNull()?.id ?: throw AiException(tr("Contul nu are niciun model disponibil.", "This account has no models available.")) }
         val request = if (service == AiService.CLAUDE_KEY) claude("messages").post(buildJsonObject {
             put("model", model); put("max_tokens", 4000); put("stream", true); put("system", question.system)
             putJsonArray("messages") { addJsonObject { put("role", "user"); put("content", question.prompt) } }
@@ -87,10 +89,10 @@ class Assistant(private val settings: SettingsStore, private val account: ChatGp
                 }
             } catch (e: IOException) {
                 ensureActive()
-                throw AiException("Nu am ajuns la serviciul AI. Verifică internetul și încearcă din nou.")
+                throw AiException(tr("Nu am ajuns la serviciul AI. Verifică internetul și încearcă din nou.", "Couldn't reach the AI service. Check your internet connection and try again."))
             } finally { stop.cancel() }
         }
-        if (!complete || answer.isBlank()) throw AiException("Răspunsul s-a întrerupt. Încearcă din nou.")
+        if (!complete || answer.isBlank()) throw AiException(tr("Răspunsul s-a întrerupt. Încearcă din nou.", "The answer was cut off. Try again."))
         return answer.toString()
     }
 
@@ -101,7 +103,7 @@ class Assistant(private val settings: SettingsStore, private val account: ChatGp
         val request = (if (service == AiService.CLAUDE_KEY) claude("models?limit=50") else openAi("models")).build()
         val root = try {
             runInterruptible(Dispatchers.IO) { http.newCall(request).execute().use { r -> r.body.string().let { if (r.isSuccessful) json.parseToJsonElement(it).jsonObject else throw AiException(explain(service, r.code, it)) } } }
-        } catch (_: IOException) { throw AiException("Nu am ajuns la serviciul AI. Verifică internetul și încearcă din nou.") }
+        } catch (_: IOException) { throw AiException(tr("Nu am ajuns la serviciul AI. Verifică internetul și încearcă din nou.", "Couldn't reach the AI service. Check your internet connection and try again.")) }
         val all = (root["data"] ?: root["models"])?.jsonArray.orEmpty().map { it.jsonObject }
         return when (service) {
             AiService.CLAUDE_KEY -> all.mapNotNull { m -> m.text("id")?.let { AiModel(it, m.text("display_name") ?: it) } }.sortedBy { if ("sonnet" in it.id) 0 else if ("haiku" in it.id) 1 else 2 }
@@ -112,18 +114,18 @@ class Assistant(private val settings: SettingsStore, private val account: ChatGp
 
     private suspend fun openAi(path: String): Request.Builder {
         val token = if (settings.now().ai == AiService.CHATGPT) account.token() else settings.secret(OPENAI)
-        return Request.Builder().url("$openAi/$path").header("Authorization", "Bearer ${token ?: throw AiException("Conectează întâi contul, în Setări.")}")
+        return Request.Builder().url("$openAi/$path").header("Authorization", "Bearer ${token ?: throw AiException(tr("Conectează întâi contul, în Setări.", "Connect your account in Settings first."))}")
     }
-    private suspend fun claude(path: String) = Request.Builder().url("$claude/$path").header("x-api-key", settings.secret(CLAUDE) ?: throw AiException("Adaugă întâi cheia Claude, în Setări.")).header("anthropic-version", "2023-06-01")
+    private suspend fun claude(path: String) = Request.Builder().url("$claude/$path").header("x-api-key", settings.secret(CLAUDE) ?: throw AiException(tr("Adaugă întâi cheia Claude, în Setări.", "Add your Claude key in Settings first."))).header("anthropic-version", "2023-06-01")
 
     private fun explain(service: AiService, code: Int, body: String) = when {
-        "subscription_sharing" in body -> "Planul ChatGPT a ajuns la limita de folosire pentru alte aplicații. Încearcă mai târziu."
-        "insufficient_quota" in body || "credit balance" in body -> "Contul de pe care se plătește cheia nu mai are credit."
-        code == 401 || code == 403 -> if (service == AiService.CHATGPT) "Conectarea la ChatGPT a expirat. Conectează din nou contul, în Setări." else "Cheia nu este acceptată. Verifică-o în Setări."
-        code == 404 -> "Modelul ales nu mai este disponibil. Alege altul în Setări."
-        code == 429 -> "Prea multe cereri într-un timp scurt. Mai așteaptă puțin."
-        "context" in body && "length" in body -> "Textul este prea lung pentru modelul ales."
-        else -> "Serviciul AI nu a putut răspunde acum. Încearcă din nou."
+        "subscription_sharing" in body -> tr("Planul ChatGPT a ajuns la limita de folosire pentru alte aplicații. Încearcă mai târziu.", "Your ChatGPT plan has reached its limit for other apps. Try again later.")
+        "insufficient_quota" in body || "credit balance" in body -> tr("Contul de pe care se plătește cheia nu mai are credit.", "The account that pays for this key is out of credit.")
+        code == 401 || code == 403 -> if (service == AiService.CHATGPT) tr("Conectarea la ChatGPT a expirat. Conectează din nou contul, în Setări.", "Your ChatGPT sign-in has expired. Connect the account again in Settings.") else tr("Cheia nu este acceptată. Verifică-o în Setări.", "The key was not accepted. Check it in Settings.")
+        code == 404 -> tr("Modelul ales nu mai este disponibil. Alege altul în Setări.", "The chosen model is no longer available. Pick another one in Settings.")
+        code == 429 -> tr("Prea multe cereri într-un timp scurt. Mai așteaptă puțin.", "Too many requests in a short time. Wait a moment.")
+        "context" in body && "length" in body -> tr("Textul este prea lung pentru modelul ales.", "The text is too long for the chosen model.")
+        else -> tr("Serviciul AI nu a putut răspunde acum. Încearcă din nou.", "The AI service couldn't answer right now. Try again.")
     }
 
     companion object {

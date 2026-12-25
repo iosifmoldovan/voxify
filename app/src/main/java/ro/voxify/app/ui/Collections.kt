@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import ro.voxify.app.app
 import ro.voxify.app.data.Collection
+import ro.voxify.app.tr
 
 /** The collections one book is in. A book can be in several. */
 @Composable
@@ -48,10 +49,10 @@ fun CollectionsDialog(bookId: String, onClose: () -> Unit) {
         app.scope.launch { app.library.setInCollection(app.library.collection(wanted), bookId, true) }
     }
     AlertDialog(
-        { add(); onClose() }, title = { Text("Colecții") },
+        { add(); onClose() }, title = { Text(tr("Colecții", "Collections")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (all.isEmpty()) Text("O colecție adună cărțile care merg împreună, de exemplu „De vacanță” sau „Teologie”.", Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (all.isEmpty()) Text(tr("O colecție adună cărțile care merg împreună, de exemplu „De vacanță” sau „Teologie”.", "A collection gathers books that belong together, such as “Holiday” or “Theology”."), Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 all.forEach { c ->
                     val inside = books.any { it.collectionId == c.id && it.bookId == bookId }
                     Row(
@@ -63,12 +64,12 @@ fun CollectionsDialog(bookId: String, onClose: () -> Unit) {
                     }
                 }
                 OutlinedTextField(
-                    name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), placeholder = { Text("Colecție nouă") }, singleLine = true,
-                    trailingIcon = { IconButton(::add, enabled = name.isNotBlank()) { Icon(Icons.Rounded.Add, "Creează colecția") } },
+                    name, { name = it }, Modifier.fillMaxWidth().padding(top = 8.dp), placeholder = { Text(tr("Colecție nouă", "New collection")) }, singleLine = true,
+                    trailingIcon = { IconButton(::add, enabled = name.isNotBlank()) { Icon(Icons.Rounded.Add, tr("Creează colecția", "Create the collection")) } },
                 )
             }
         },
-        confirmButton = { TextButton({ add(); onClose() }) { Text("Gata") } },
+        confirmButton = { TextButton({ add(); onClose() }) { Text(tr("Gata", "Done")) } },
     )
 }
 
@@ -77,17 +78,17 @@ fun EditCollectionDialog(collection: Collection, onClose: () -> Unit) {
     val app = LocalContext.current.app
     var name by rememberSaveable(collection.id) { mutableStateOf(collection.name) }
     AlertDialog(
-        onClose, title = { Text("Editează colecția") },
+        onClose, title = { Text(tr("Editează colecția", "Edit the collection")) },
         text = {
             Column {
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Nume") }, singleLine = true)
-                Text("Dacă ștergi colecția, cărțile din ea rămân în bibliotecă.", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(tr("Nume", "Name")) }, singleLine = true)
+                Text(tr("Dacă ștergi colecția, cărțile din ea rămân în bibliotecă.", "If you delete the collection, its books stay in your library."), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton({ app.scope.launch { app.library.rename(collection, name) }; onClose() }, enabled = name.isNotBlank()) { Text("Salvează") } },
+        confirmButton = { TextButton({ app.scope.launch { app.library.rename(collection, name) }; onClose() }, enabled = name.isNotBlank()) { Text(tr("Salvează", "Save")) } },
         dismissButton = {
-            TextButton({ app.scope.launch { app.library.delete(collection) }; onClose() }) { Text("Șterge", color = MaterialTheme.colorScheme.error) }
-            TextButton(onClose) { Text("Renunță") }
+            TextButton({ app.scope.launch { app.library.delete(collection) }; onClose() }) { Text(tr("Șterge", "Delete"), color = MaterialTheme.colorScheme.error) }
+            TextButton(onClose) { Text(tr("Renunță", "Cancel")) }
         },
     )
 }

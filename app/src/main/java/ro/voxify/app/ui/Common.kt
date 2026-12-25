@@ -71,6 +71,7 @@ import kotlin.math.absoluteValue
 import kotlinx.coroutines.delay
 import ro.voxify.app.app
 import ro.voxify.app.data.Book
+import ro.voxify.app.tr
 
 /** Shows a short message at the bottom of the screen, from anywhere. */
 val LocalMessage = staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -118,7 +119,7 @@ fun Cover(book: Book, width: Dp, modifier: Modifier = Modifier, status: Boolean 
         }
         if (status) {
             if (book.isAudio) Icon(Icons.Rounded.Headphones, "Audiobook", Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(5.dp).size(14.dp), tint = Color.White)
-            if (book.isFinished) Icon(Icons.Rounded.Check, "Terminată", Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(4.dp).size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            if (book.isFinished) Icon(Icons.Rounded.Check, tr("Terminată", "Finished"), Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(4.dp).size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
             else if (book.doneChars > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = 0.55f))) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(book.progress.coerceAtLeast(0.02f)).background(Color(0xFFF2BC4B)))
             }
@@ -150,7 +151,7 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
 fun SectionTitle(text: String, modifier: Modifier = Modifier) = Text(text, modifier.padding(top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleLarge)
 
 @Composable
-fun BackButton(nav: NavHostController, icon: ImageVector = Icons.AutoMirrored.Rounded.ArrowBack, label: String = "Înapoi") {
+fun BackButton(nav: NavHostController, icon: ImageVector = Icons.AutoMirrored.Rounded.ArrowBack, label: String = tr("Înapoi", "Back")) {
     // A second tap during the closing animation would close the next screen as well.
     val back = dropUnlessResumed { nav.popBackStack() }
     IconButton(back) { Icon(icon, label, Modifier.size(if (icon == Icons.AutoMirrored.Rounded.ArrowBack) 24.dp else 32.dp)) }

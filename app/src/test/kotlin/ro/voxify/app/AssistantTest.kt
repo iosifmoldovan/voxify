@@ -56,6 +56,7 @@ class AssistantTest {
         }
         assertEquals("eu@exemplu.ro", who)
         assertEquals("dynamic_agent_client", asked!!.getQueryParameter("client_id"))
+        assertTrue(Regex("urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}").matches(asked!!.getQueryParameter("ext_agent_host_id")!!))
         assertTrue(asked!!.getQueryParameter("redirect_uri")!!.startsWith("http://127.0.0.1:"))
         val sent = server.takeRequest().body!!.utf8()
         assertTrue("client_id=oaiapp_1" in sent && "code_verifier=" in sent)

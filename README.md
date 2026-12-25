@@ -2,15 +2,15 @@
 
 A personal library for Android: add your own books, read them, or have them read to you like an audiobook. Reading and listening share one position, so you can stop reading at home and continue listening in the car.
 
-The interface is in Romanian. Books can be in Romanian or English.
+The interface is in Romanian and English: the same as the phone, or chosen in Settings. Books can be in Romanian or English.
 
 ## What it does
 
 - **Library**: imports EPUB, PDF, DOCX and TXT files, with covers, authors, progress, favorites, collections and search inside a book.
 - **Audiobooks**: imports MP3, M4B, M4A and other recordings. Files of one album become one book; chapter marks inside a file are read.
 - **Clean text**: page numbers, running headers, footnotes, contents, imprint and bibliography are recognised and not read aloud. Every skipped passage is listed in the app and can be put back.
-- **Listening**: natural Google voices (Chirp 3 HD), which can be compared on a passage of the book, or the phone's own voice, own pronunciations for names, chapters, a speed for each book, skips of 10, 15 or 30 seconds, a sleep timer that can be extended and helps to find the place again, lock screen and headset controls. Chapters can be recorded in advance for use without internet.
-- **Reading**: scrolled or in pages that are turned, two at a time on wide screens; fonts, sizes and paper colours. The original pages of a PDF can be shown without their white margins, with the sentence being spoken marked on them. Mistakes in the text can be corrected.
+- **Listening**: natural Google voices (Chirp 3 HD), which can be compared on a passage of the book, or the phone's own voice, own pronunciations for names, chapters, a speed for each book, skips of 10, 15 or 30 seconds, a sleep timer that can be extended and helps to find the place again, lock screen and headset controls, and a car mode with only big buttons. Chapters can be recorded in advance for use without internet.
+- **Reading**: scrolled or in pages that are turned, two at a time on wide screens; fonts, sizes and paper colours. The original pages of a PDF open one at a time, turned with a swipe or a touch at the edge, or as one long roll; they can be shown on white, sepia or dark paper and without their white margins, with the sentence being spoken marked on them. Mistakes in the text can be corrected.
 - **Highlights and notes**: any words, chosen with a finger or drawn over with a pen, as marker, underline or strikethrough, in six colours that can be named, with notes and tags. The same highlight shows in the text and on the PDF page. Export to Word, Markdown, or a copy of the PDF with everything on it.
 - **Handwriting**: pen, pencil and marker that feel the pressure, erasers for whole strokes or parts, straightened shapes, a ruler, lasso, pictures and typed text, on PDF pages and in notebooks with blank, lined, squared or dotted sheets. The pen writes while the hand rests and a finger moves the page. Clippings from a book keep the way back to their place, and strokes remember what the voice was reading. Handwriting can be searched and turned into text on the device, after one download.
 - **Words and articles**: a selected word or passage is translated on the phone, or looked up in dexonline or Wiktionary. A web page shared to Voxify becomes a book.
@@ -70,5 +70,7 @@ The app has no AI key of its own. Keys and tokens are encrypted on the phone and
 
 - `core`: plain Kotlin with no Android code. Book parsing, text clean-up, what to say and how, and the reading plan. Kept separate so that an iPhone version could reuse it.
 - `app`: the Android app. `data` (storage, import), `voice` (Google and phone voices), `ai` (accounts and answers), `player` (playback), `work` (downloads, reminder), `ui` (Compose screens).
+
+Texts of the interface are written as `tr("română", "English")`, so that no language can be left out.
 
 Fonts and their licences are in `licenses`.

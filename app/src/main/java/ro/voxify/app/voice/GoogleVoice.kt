@@ -21,24 +21,27 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
+import ro.voxify.app.tr
 import ro.voxify.core.Lang
 
-enum class CloudProblem(val message: String) {
-    OFFLINE("Fără internet: citesc cu vocea telefonului."),
-    BAD_KEY("Cheia Google nu este validă. Citesc cu vocea telefonului."),
-    NOT_ENABLED("Contul Google nu are activat serviciul Text-to-Speech sau facturarea. Citesc cu vocea telefonului."),
-    BUSY("Google este ocupat momentan. Citesc cu vocea telefonului."),
-    LIMIT("Ai atins limita lunară setată pentru vocea naturală. Citesc cu vocea telefonului."),
-    REFUSED("Google nu a acceptat acest pasaj. Citesc cu vocea telefonului."),
-    STORAGE("Telefonul nu mai are loc pentru vocea naturală. Citesc cu vocea telefonului."),
-    OTHER("Vocea Google nu răspunde corect. Citesc cu vocea telefonului."),
+enum class CloudProblem(private val ro: String, private val en: String) {
+    OFFLINE("Fără internet: citesc cu vocea telefonului.", "No internet: using the phone's voice."),
+    BAD_KEY("Cheia Google nu este validă. Citesc cu vocea telefonului.", "The Google key is not valid. Using the phone's voice."),
+    NOT_ENABLED("Contul Google nu are activat serviciul Text-to-Speech sau facturarea. Citesc cu vocea telefonului.", "Text-to-Speech or billing is not turned on in the Google account. Using the phone's voice."),
+    BUSY("Google este ocupat momentan. Citesc cu vocea telefonului.", "Google is busy right now. Using the phone's voice."),
+    LIMIT("Ai atins limita lunară setată pentru vocea naturală. Citesc cu vocea telefonului.", "You've reached the monthly limit set for the natural voice. Using the phone's voice."),
+    REFUSED("Google nu a acceptat acest pasaj. Citesc cu vocea telefonului.", "Google didn't accept this passage. Using the phone's voice."),
+    STORAGE("Telefonul nu mai are loc pentru vocea naturală. Citesc cu vocea telefonului.", "The phone has no more room for the natural voice. Using the phone's voice."),
+    OTHER("Vocea Google nu răspunde corect. Citesc cu vocea telefonului.", "The Google voice isn't responding properly. Using the phone's voice.");
+
+    val message get() = tr(ro, en)
 }
 
 /** [maybePaid] when Google may have done the work even though its answer never arrived. */
 class CloudException(val problem: CloudProblem, cause: Throwable? = null, val maybePaid: Boolean = false) : IOException(problem.message, cause)
 
 data class NaturalVoice(val id: String, val woman: Boolean) {
-    val label get() = "$id · ${if (woman) "femeie" else "bărbat"}"
+    val label get() = tr("$id · ${if (woman) "femeie" else "bărbat"}", "$id · ${if (woman) "woman" else "man"}")
 }
 
 /** Google offers the same speakers in Romanian and in English. */

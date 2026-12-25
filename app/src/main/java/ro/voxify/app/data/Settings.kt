@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import ro.voxify.app.AppLanguage
 import ro.voxify.app.ai.AiService
 import ro.voxify.app.ai.Assistant
 import ro.voxify.app.ai.ChatGptAccount
@@ -60,6 +61,9 @@ data class Settings(
     val slept: Slept? = null,
     val turn: PageTurn = PageTurn.SCROLL,
     /** Printed pages are shown without their white edges. */
+    /** How the printed pages of a PDF follow each other, and whether a PDF opens with them or as text. */
+    val pdfTurn: PageTurn = PageTurn.PAGES,
+    val pdfAsPages: Boolean = true,
     val trimPages: Boolean = true,
     /** What the reader calls each colour, empty for its own name. */
     val colorNames: List<String> = emptyList(),
@@ -71,6 +75,7 @@ data class Settings(
     /** The file in which devices meet, for example in Google Drive. */
     val syncFile: String? = null,
     val syncedAt: Long = 0,
+    val language: AppLanguage = AppLanguage.SYSTEM,
     /** Whose account answers questions about books, and with which model; empty for the first of the account. */
     val ai: AiService = AiService.NONE,
     val aiModel: String = "",
@@ -109,6 +114,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val sort = stringPreferencesKey("sort")
         val slept = stringPreferencesKey("slept")
         val turn = stringPreferencesKey("page_turn")
+        val pdfTurn = stringPreferencesKey("pdf_turn")
+        val pdfAsPages = booleanPreferencesKey("pdf_as_pages")
         val trim = booleanPreferencesKey("trim_pages")
         val colors = stringPreferencesKey("color_names")
         val lastColor = intPreferencesKey("last_color")
@@ -116,6 +123,7 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val tools = stringPreferencesKey("ink_tools")
         val sync = stringPreferencesKey("sync_file")
         val synced = longPreferencesKey("synced_at")
+        val language = stringPreferencesKey("app_language")
         val ai = stringPreferencesKey("ai_service")
         val aiModel = stringPreferencesKey("ai_model")
         fun secret(name: String) = stringPreferencesKey("secret_$name")
@@ -148,6 +156,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             sort = p[K.sort]?.let(BookSort::valueOf) ?: d.sort,
             slept = p[K.slept]?.split('|')?.takeIf { it.size == 4 }?.let { Slept(it[0], Position(it[1].toInt(), it[2].toInt(), it[3].toInt())) },
             turn = p[K.turn]?.let(PageTurn::valueOf) ?: d.turn,
+            pdfTurn = p[K.pdfTurn]?.let(PageTurn::valueOf) ?: d.pdfTurn,
+            pdfAsPages = p[K.pdfAsPages] ?: d.pdfAsPages,
             trimPages = p[K.trim] ?: d.trimPages,
             colorNames = p[K.colors]?.split('\n') ?: d.colorNames,
             lastColor = p[K.lastColor] ?: d.lastColor,
@@ -155,6 +165,7 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             tools = p[K.tools] ?: d.tools,
             syncFile = p[K.sync],
             syncedAt = p[K.synced] ?: d.syncedAt,
+            language = AppLanguage.entries.firstOrNull { it.name == p[K.language] } ?: d.language,
             ai = AiService.entries.firstOrNull { it.name == p[K.ai] } ?: d.ai,
             aiModel = p[K.aiModel] ?: d.aiModel,
             secrets = listOf(ChatGptAccount.ACCOUNT, Assistant.OPENAI, Assistant.CLAUDE).filter { !p[K.secret(it)].isNullOrEmpty() }.toSet(),
@@ -177,6 +188,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             p[K.skip] = s.skipSeconds
             p[K.sort] = s.sort.name
             p[K.turn] = s.turn.name
+            p[K.pdfTurn] = s.pdfTurn.name
+            p[K.pdfAsPages] = s.pdfAsPages
             p[K.trim] = s.trimPages
             p[K.colors] = s.colorNames.joinToString("\n") { it.replace('\n', ' ') }
             p[K.lastColor] = s.lastColor
@@ -184,6 +197,7 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             p[K.tools] = s.tools
             s.syncFile.let { if (it == null) p.remove(K.sync) else p[K.sync] = it }
             p[K.synced] = s.syncedAt
+            p[K.language] = s.language.name
             p[K.ai] = s.ai.name
             p[K.aiModel] = s.aiModel
             s.slept.let { if (it == null) p.remove(K.slept) else p[K.slept] = "${it.bookId}|${it.from.chapter}|${it.from.block}|${it.from.offset}" }

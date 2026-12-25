@@ -49,6 +49,7 @@ import kotlinx.coroutines.withContext
 import ro.voxify.app.app
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
+import ro.voxify.app.tr
 import ro.voxify.app.voice.CloudException
 import ro.voxify.app.voice.naturalVoices
 import ro.voxify.core.Lang
@@ -108,12 +109,12 @@ fun VoicesScreen(bookId: String?, nav: NavHostController, settings: Settings) {
                 playing = id
             } catch (e: IOException) {
                 preparing = null
-                message((e as? CloudException)?.problem?.message?.substringBefore(" Citesc") ?: e.message ?: "Vocea nu răspunde. Încearcă din nou.")
+                message((e as? CloudException)?.problem?.message?.substringBefore(tr(" Citesc", " Using")) ?: e.message ?: tr("Vocea nu răspunde. Încearcă din nou.", "The voice isn't responding. Try again."))
             }
         }
     }
 
-    Scaffold(topBar = { TopAppBar({ Text("Compară vocile") }, navigationIcon = { BackButton(nav) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar({ Text(tr("Compară vocile", "Compare voices")) }, navigationIcon = { BackButton(nav) }) }) { padding ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp)) {
             item {
                 val p = passage
@@ -122,17 +123,17 @@ fun VoicesScreen(bookId: String?, nav: NavHostController, settings: Settings) {
                         Text(p.text, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodyLarge.copy(fontFamily = Literata))
                     }
                     Text(
-                        "Atinge play ca să auzi pasajul și alege vocea care îți place. Prima ascultare a fiecărei voci Google consumă ${characters(p.text.length.toLong())} din limita lunară.",
+                        tr("Atinge play ca să auzi pasajul și alege vocea care îți place. Prima ascultare a fiecărei voci Google consumă ${characters(p.text.length.toLong())} din limita lunară.", "Tap play to hear the passage and choose the voice you like. The first listen of each Google voice uses ${characters(p.text.length.toLong())} of the monthly limit."),
                         Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             item {
-                VoiceRow("Vocea telefonului", !settings.naturalVoice, playing == PHONE, preparing == PHONE, { play(PHONE, null) }) {
+                VoiceRow(tr("Vocea telefonului", "Phone voice"), !settings.naturalVoice, playing == PHONE, preparing == PHONE, { play(PHONE, null) }) {
                     app.scope.launch { app.settings.update { it.copy(naturalVoice = false) } }
                 }
             }
-            if (!settings.hasGoogleKey) item { Text("Pentru vocile Google adaugă întâi cheia în Setări.", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (!settings.hasGoogleKey) item { Text(tr("Pentru vocile Google adaugă întâi cheia în Setări.", "For the Google voices, add your key in Settings first."), Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             else items(naturalVoices, key = { it.id }) { v ->
                 VoiceRow(v.label, settings.naturalVoice && settings.voice == v.id, playing == v.id, preparing == v.id, { play(v.id, v.id) }) {
                     app.scope.launch { app.settings.update { it.copy(naturalVoice = true, voice = v.id) } }
@@ -154,8 +155,8 @@ private fun VoiceRow(label: String, chosen: Boolean, playing: Boolean, preparing
         IconButton(onPlay) {
             when {
                 preparing -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp)
-                playing -> Icon(Icons.Rounded.Stop, "Oprește $label")
-                else -> Icon(Icons.Rounded.PlayArrow, "Ascultă $label")
+                playing -> Icon(Icons.Rounded.Stop, tr("Oprește $label", "Stop $label"))
+                else -> Icon(Icons.Rounded.PlayArrow, tr("Ascultă $label", "Listen to $label"))
             }
         }
     }

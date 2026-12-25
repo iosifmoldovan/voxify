@@ -56,6 +56,8 @@ import kotlinx.coroutines.launch
 import ro.voxify.app.app
 import ro.voxify.app.data.Appearance
 import ro.voxify.app.data.Settings
+import ro.voxify.app.AppLanguage
+import ro.voxify.app.tr
 import ro.voxify.app.voice.CloudException
 import ro.voxify.app.voice.naturalVoices
 import ro.voxify.core.Lang
@@ -85,17 +87,17 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
     // In the scope of the app, so that leaving the screen does not cut the file short.
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) app.scope.launch {
-            message(try { app.library.writeBackup(uri); "Copia este salvată." } catch (_: Exception) { "Nu am putut salva copia. Alege alt loc și încearcă din nou." })
+            message(try { app.library.writeBackup(uri); tr("Copia este salvată.", "The copy is saved.") } catch (_: Exception) { tr("Nu am putut salva copia. Alege alt loc și încearcă din nou.", "The copy couldn't be saved. Choose another place and try again.") })
         }
     }
     val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) app.scope.launch {
-            message(try { app.library.readBackup(uri)?.let(::restoredText) ?: "Fișierul acesta nu este o copie Voxify." } catch (_: Exception) { "Nu am putut citi copia." })
+            message(try { app.library.readBackup(uri)?.let(::restoredText) ?: tr("Fișierul acesta nu este o copie Voxify.", "This file is not a Voxify copy.") } catch (_: Exception) { tr("Nu am putut citi copia.", "The copy couldn't be read.") })
         }
     }
 
     val syncProblem by app.sync.problem.collectAsStateWithLifecycle()
-    fun useFile(uri: android.net.Uri?) { if (uri != null) app.scope.launch { message(if (app.sync.use(uri)) "Sincronizarea este pornită." else "Fișierul nu a putut fi folosit. Încearcă altul.") } }
+    fun useFile(uri: android.net.Uri?) { if (uri != null) app.scope.launch { message(if (app.sync.use(uri)) tr("Sincronizarea este pornită.", "Sync is on.") else tr("Fișierul nu a putut fi folosit. Încearcă altul.", "The file couldn't be used. Try another one.")) } }
     val newSync = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json"), ::useFile)
     val oldSync = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::useFile)
 
@@ -107,7 +109,7 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
                 app.player.pause()
                 sound.reset(); sound.setDataSource(file.path); sound.prepare(); sound.start()
             } catch (e: IOException) {
-                message((e as? CloudException)?.problem?.message?.substringBefore(" Citesc") ?: e.message ?: "Vocea nu răspunde. Încearcă din nou.")
+                message((e as? CloudException)?.problem?.message?.substringBefore(tr(" Citesc", " Using")) ?: e.message ?: tr("Vocea nu răspunde. Încearcă din nou.", "The voice isn't responding. Try again."))
             } finally { testing = false }
         }
     }
@@ -115,138 +117,143 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = padding.calculateTopPadding() + 4.dp), verticalAlignment = Alignment.CenterVertically) {
             BackButton(nav)
-            Text("Setări", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.headlineSmall)
+            Text(tr("Setări", "Settings"), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.headlineSmall)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
-            SectionTitle("Vocea care citește")
+            SectionTitle(tr("Vocea care citește", "Reading voice"))
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Choice("Vocea naturală Google", "Cea mai apropiată de o carte audio. Fără internet, continuă cu vocea telefonului.", settings.naturalVoice) { set { it.copy(naturalVoice = true) } }
-                    Choice("Vocea telefonului", "Gratuită și fără internet, dar mai robotică.", !settings.naturalVoice) { set { it.copy(naturalVoice = false) } }
+                    Choice(tr("Vocea naturală Google", "Google natural voice"), tr("Cea mai apropiată de o carte audio. Fără internet, continuă cu vocea telefonului.", "The closest to an audiobook. Without internet, the phone's voice takes over."), settings.naturalVoice) { set { it.copy(naturalVoice = true) } }
+                    Choice(tr("Vocea telefonului", "Phone voice"), tr("Gratuită și fără internet, dar mai robotică.", "Free and offline, but more robotic."), !settings.naturalVoice) { set { it.copy(naturalVoice = false) } }
 
                     if (settings.naturalVoice && !settings.hasGoogleKey) {
-                        Text("Ai nevoie de o cheie de la Google. Se face o singură dată.", style = MaterialTheme.typography.titleSmall)
-                        TextButton({ guide = !guide }, contentPadding = PaddingValues(0.dp)) { Text(if (guide) "Ascunde pașii" else "Arată-mi pașii") }
+                        Text(tr("Ai nevoie de o cheie de la Google. Se face o singură dată.", "You need a key from Google. You only do this once."), style = MaterialTheme.typography.titleSmall)
+                        TextButton({ guide = !guide }, contentPadding = PaddingValues(0.dp)) { Text(if (guide) tr("Ascunde pașii", "Hide the steps") else tr("Arată-mi pașii", "Show me the steps")) }
                         if (guide) {
-                            Step(1, "Intră în Google Cloud cu contul tău și creează un proiect.")
-                            Step(2, "Activează facturarea. Google cere un card chiar dacă rămâi în partea gratuită.")
-                            Step(3, "Activează serviciul „Cloud Text-to-Speech API”.")
-                            Step(4, "La „Credentials”, creează un „API key” și limitează-l la Cloud Text-to-Speech API.")
-                            Step(5, "Copiază cheia și lipește-o mai jos.")
-                            OutlinedButton({ links.openUri("https://console.cloud.google.com/apis/library/texttospeech.googleapis.com") }) { Text("Deschide Google Cloud") }
+                            Step(1, tr("Intră în Google Cloud cu contul tău și creează un proiect.", "Sign in to Google Cloud with your account and create a project."))
+                            Step(2, tr("Activează facturarea. Google cere un card chiar dacă rămâi în partea gratuită.", "Turn on billing. Google asks for a card even if you stay within the free part."))
+                            Step(3, tr("Activează serviciul „Cloud Text-to-Speech API”.", "Turn on “Cloud Text-to-Speech API”."))
+                            Step(4, tr("La „Credentials”, creează un „API key” și limitează-l la Cloud Text-to-Speech API.", "Under “Credentials”, create an “API key” and restrict it to Cloud Text-to-Speech API."))
+                            Step(5, tr("Copiază cheia și lipește-o mai jos.", "Copy the key and paste it below."))
+                            OutlinedButton({ links.openUri("https://console.cloud.google.com/apis/library/texttospeech.googleapis.com") }) { Text(tr("Deschide Google Cloud", "Open Google Cloud")) }
                         }
-                        OutlinedSecureTextField(key, Modifier.fillMaxWidth(), label = { Text("Cheia API") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                        OutlinedSecureTextField(key, Modifier.fillMaxWidth(), label = { Text(tr("Cheia API", "API key")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                         Button({
                             val typed = key.text.toString()
                             scope.launch { app.settings.setGoogleKey(typed); key.clearText(); app.narrator.retryNow(); test(Lang.RO, true) }
-                        }, enabled = key.text.isNotBlank()) { Text("Salvează și testează") }
-                        Text("Cheia rămâne criptată pe telefonul tău. Textul cărților pe care le asculți cu această voce este trimis la Google.", style = MaterialTheme.typography.bodySmall, color = muted)
+                        }, enabled = key.text.isNotBlank()) { Text(tr("Salvează și testează", "Save and test")) }
+                        Text(tr("Cheia rămâne criptată pe telefonul tău. Textul cărților pe care le asculți cu această voce este trimis la Google.", "The key stays encrypted on your phone. The text of the books you listen to with this voice is sent to Google."), style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                     if (settings.naturalVoice && settings.hasGoogleKey) {
-                        Text("Vocea aleasă: ${naturalVoices.firstOrNull { it.id == settings.voice }?.label ?: settings.voice}", style = MaterialTheme.typography.titleSmall)
-                        Button({ nav.navigate("voices") { launchSingleTop = true } }) { Text("Compară vocile") }
-                        Text("Dacă schimbi vocea, capitolele deja descărcate se înregistrează din nou și consumă iar din limită.", style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text(tr("Vocea aleasă: ${naturalVoices.firstOrNull { it.id == settings.voice }?.label ?: settings.voice}", "Chosen voice: ${naturalVoices.firstOrNull { it.id == settings.voice }?.label ?: settings.voice}"), style = MaterialTheme.typography.titleSmall)
+                        Button({ nav.navigate("voices") { launchSingleTop = true } }) { Text(tr("Compară vocile", "Compare voices")) }
+                        Text(tr("Dacă schimbi vocea, capitolele deja descărcate se înregistrează din nou și consumă iar din limită.", "If you change the voice, chapters already downloaded are recorded again and count towards the limit again."), style = MaterialTheme.typography.bodySmall, color = muted)
                         TestRow(testing) { test(it, true) }
-                        Text("Folosit luna aceasta", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
+                        Text(tr("Folosit luna aceasta", "Used this month"), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
                         ProgressLine(settings.usedThisMonth.toFloat() / settings.monthlyLimit, color = MaterialTheme.colorScheme.tertiary, height = 8.dp)
-                        Text("${thousands(settings.usedThisMonth)} din ${characters(settings.monthlyLimit)}", style = MaterialTheme.typography.bodySmall, color = muted)
-                        Text("Limita lunară", style = MaterialTheme.typography.titleSmall)
+                        Text(tr("${thousands(settings.usedThisMonth)} din ${characters(settings.monthlyLimit)}", "${thousands(settings.usedThisMonth)} of ${characters(settings.monthlyLimit)}"), style = MaterialTheme.typography.bodySmall, color = muted)
+                        Text(tr("Limita lunară", "Monthly limit"), style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(950_000L to "Doar gratuit", 2_000_000L to "2 milioane", 4_000_000L to "4 milioane").forEach { (n, label) -> FilterChip(settings.monthlyLimit == n, { set { it.copy(monthlyLimit = n) }; app.narrator.retryNow() }, { Text(label) }) }
+                            listOf(950_000L to tr("Doar gratuit", "Free only"), 2_000_000L to tr("2 milioane", "2 million"), 4_000_000L to tr("4 milioane", "4 million")).forEach { (n, label) -> FilterChip(settings.monthlyLimit == n, { set { it.copy(monthlyLimit = n) }; app.narrator.retryNow() }, { Text(label) }) }
                         }
-                        Text("Google oferă gratuit primul milion de caractere pe lună, cam două cărți. Peste, costă în jur de 30 $ pe milion. La limită, aplicația trece singură pe vocea telefonului. Contorul numără doar ce folosește această aplicație.", style = MaterialTheme.typography.bodySmall, color = muted)
-                        TextButton({ app.scope.launch { app.settings.setGoogleKey(null) } }, contentPadding = PaddingValues(0.dp)) { Text("Șterge cheia de pe telefon", color = MaterialTheme.colorScheme.error) }
+                        Text(tr("Google oferă gratuit primul milion de caractere pe lună, cam două cărți. Peste, costă în jur de 30 $ pe milion. La limită, aplicația trece singură pe vocea telefonului. Contorul numără doar ce folosește această aplicație.", "Google gives the first million characters each month for free, about two books. Beyond that it costs around $30 per million. At the limit, the app switches to the phone's voice by itself. The counter covers only what this app uses."), style = MaterialTheme.typography.bodySmall, color = muted)
+                        TextButton({ app.scope.launch { app.settings.setGoogleKey(null) } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Șterge cheia de pe telefon", "Delete the key from this phone"), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
 
-            SectionTitle("Redare")
+            SectionTitle(tr("Redare", "Playback"))
             Card {
-                Text("Viteza obișnuită. Din player poți pune alta pentru fiecare carte.", color = muted)
+                Text(tr("Viteza obișnuită. Din player poți pune alta pentru fiecare carte.", "The usual speed. You can set another one for each book in the player."), color = muted)
                 FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     speeds.forEach { v -> FilterChip(settings.speed == v, { set { it.copy(speed = v) } }, { Text(speedLabel(v)) }) }
                 }
-                Text("Cât sar butoanele înapoi și înainte", Modifier.padding(top = 12.dp), color = muted)
+                Text(tr("Cât sar butoanele înapoi și înainte", "How far the back and forward buttons skip"), Modifier.padding(top = 12.dp), color = muted)
                 FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(10, 15, 30).forEach { n -> FilterChip(settings.skipSeconds == n, { set { it.copy(skipSeconds = n) } }, { Text("$n secunde") }) }
+                    listOf(10, 15, 30).forEach { n -> FilterChip(settings.skipSeconds == n, { set { it.copy(skipSeconds = n) } }, { Text(tr("$n secunde", "$n seconds")) }) }
                 }
             }
 
-            SectionTitle("Căști și mașină")
+            SectionTitle(tr("Căști și mașină", "Headphones and car"))
             Card {
-                Text("Ce fac butoanele înainte și înapoi", color = muted)
+                Text(tr("Ce fac butoanele înainte și înapoi", "What the forward and back buttons do"), color = muted)
                 FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!settings.headsetSkipsChapter, { set { it.copy(headsetSkipsChapter = false) } }, { Text("Sar ${settings.skipSeconds} secunde") })
-                    FilterChip(settings.headsetSkipsChapter, { set { it.copy(headsetSkipsChapter = true) } }, { Text("Schimbă capitolul") })
+                    FilterChip(!settings.headsetSkipsChapter, { set { it.copy(headsetSkipsChapter = false) } }, { Text(tr("Sar ${settings.skipSeconds} secunde", "Skip ${settings.skipSeconds} seconds")) })
+                    FilterChip(settings.headsetSkipsChapter, { set { it.copy(headsetSkipsChapter = true) } }, { Text(tr("Schimbă capitolul", "Change chapter")) })
                 }
             }
 
-            SectionTitle("Aspect")
+            SectionTitle(tr("Aspect", "Appearance"))
             Card {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(Appearance.SYSTEM to "Ca telefonul", Appearance.LIGHT to "Luminos", Appearance.DARK to "Întunecat").forEach { (a, label) -> FilterChip(settings.appearance == a, { set { it.copy(appearance = a) } }, { Text(label) }) }
+                    listOf(Appearance.SYSTEM to tr("Ca telefonul", "Same as phone"), Appearance.LIGHT to tr("Luminos", "Light"), Appearance.DARK to tr("Întunecat", "Dark")).forEach { (a, label) -> FilterChip(settings.appearance == a, { set { it.copy(appearance = a) } }, { Text(label) }) }
+                }
+                // Both words, to be found by someone who does not read the language it is in now.
+                Text("Limba · Language", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(AppLanguage.SYSTEM to tr("Ca telefonul", "Same as phone"), AppLanguage.ROMANIAN to "Română", AppLanguage.ENGLISH to "English").forEach { (l, label) -> FilterChip(settings.language == l, { set { it.copy(language = l) } }, { Text(label) }) }
                 }
             }
 
-            SectionTitle("Pronunție")
+            SectionTitle(tr("Pronunție", "Pronunciation"))
             Card {
-                Text("Dacă vocea spune greșit un nume sau un cuvânt, scrie aici cum să-l citească. Pasajele deja înregistrate care îl conțin se înregistrează din nou.", color = muted)
+                Text(tr("Dacă vocea spune greșit un nume sau un cuvânt, scrie aici cum să-l citească. Pasajele deja înregistrate care îl conțin se înregistrează din nou.", "If the voice says a name or a word wrong, write here how to read it. Passages already recorded that contain it are recorded again."), color = muted)
                 settings.pronunciations.entries.sortedBy { it.key.lowercase() }.forEach { (written, said) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("$written → $said", Modifier.weight(1f))
-                        IconButton({ respell { it - written } }) { Icon(Icons.Rounded.Close, "Șterge pronunția pentru $written") }
+                        IconButton({ respell { it - written } }) { Icon(Icons.Rounded.Close, tr("Șterge pronunția pentru $written", "Delete the pronunciation of $written")) }
                     }
                 }
-                OutlinedButton({ spelling = true }, Modifier.padding(top = 8.dp)) { Text("Adaugă un cuvânt") }
+                OutlinedButton({ spelling = true }, Modifier.padding(top = 8.dp)) { Text(tr("Adaugă un cuvânt", "Add a word")) }
                 if (spelling) SpellingDialog({ spelling = false }) { written, said -> spelling = false; respell { it + (written to said) } }
             }
 
-            SectionTitle("Vocea telefonului")
+            SectionTitle(tr("Vocea telefonului", "Phone voice"))
             Card {
-                Text("Este rezerva pentru drumuri fără internet. Verifică să ai instalată vocea în română.", color = muted)
+                Text(tr("Este rezerva pentru drumuri fără internet. Verifică să ai instalată vocea în română.", "It takes over when you have no internet. Make sure the voice for your books' language is installed."), color = muted)
                 FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({
                         val opened = listOf(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA), Intent("com.android.settings.TTS_SETTINGS")).any { runCatching { context.startActivity(it) }.isSuccess }
-                        if (!opened) message("Caută „Text în vorbire” în setările telefonului.")
-                    }) { Text("Descarcă voci") }
-                    OutlinedButton({ test(Lang.RO, false) }, enabled = !testing) { Text("Testează în română") }
-                    OutlinedButton({ test(Lang.EN, false) }, enabled = !testing) { Text("Testează în engleză") }
+                        if (!opened) message(tr("Caută „Text în vorbire” în setările telefonului.", "Look for “Text-to-speech” in your phone's settings."))
+                    }) { Text(tr("Descarcă voci", "Download voices")) }
+                    OutlinedButton({ test(Lang.RO, false) }, enabled = !testing) { Text(tr("Testează în română", "Test in Romanian")) }
+                    OutlinedButton({ test(Lang.EN, false) }, enabled = !testing) { Text(tr("Testează în engleză", "Test in English")) }
                 }
             }
 
-            SectionTitle("Rezumate și întrebări cu AI")
+            SectionTitle(tr("Rezumate și întrebări cu AI", "AI summaries and questions"))
             Card { AiSettings(settings) }
 
-            SectionTitle("Telefon și tabletă")
+            SectionTitle(tr("Telefon și tabletă", "Phone and tablet"))
             Card {
                 if (settings.syncFile == null) {
-                    Text("Notițele, caietele, scrisul de pe pagini și progresul pot fi aceleași pe mai multe dispozitive, printr-un fișier din Google Drive. Pe primul dispozitiv creezi fișierul, pe celelalte îl alegi. Cărțile se adaugă separat pe fiecare.", color = muted)
+                    Text(tr("Notițele, caietele, scrisul de pe pagini și progresul pot fi aceleași pe mai multe dispozitive, printr-un fișier din Google Drive. Pe primul dispozitiv creezi fișierul, pe celelalte îl alegi. Cărțile se adaugă separat pe fiecare.", "Notes, notebooks, writing on pages and progress can be the same on several devices, through a file in Google Drive. Create the file on the first device and choose it on the others. Books are added separately on each."), color = muted)
                     FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton({ newSync.launch("voxify-sincronizare.json") }) { Text("Creează fișierul") }
-                        OutlinedButton({ oldSync.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Alege fișierul") }
+                        OutlinedButton({ newSync.launch(tr("voxify-sincronizare.json", "voxify-sync.json")) }) { Text(tr("Creează fișierul", "Create the file")) }
+                        OutlinedButton({ oldSync.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(tr("Alege fișierul", "Choose the file")) }
                     }
                 } else {
-                    Text(syncProblem ?: if (settings.syncedAt == 0L) "Sincronizez…" else "Sincronizat ultima dată: " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, java.util.Locale.forLanguageTag("ro")).format(java.util.Date(settings.syncedAt)), color = if (syncProblem != null) MaterialTheme.colorScheme.error else muted)
+                    Text(syncProblem ?: if (settings.syncedAt == 0L) tr("Sincronizez…", "Syncing…") else tr("Sincronizat ultima dată: ", "Last synced: ") + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, java.util.Locale.forLanguageTag("ro")).format(java.util.Date(settings.syncedAt)), color = if (syncProblem != null) MaterialTheme.colorScheme.error else muted)
                     FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton({ app.scope.launch { app.sync.now() } }) { Text("Sincronizează acum") }
-                        TextButton({ app.scope.launch { app.sync.stop() } }) { Text("Oprește") }
+                        OutlinedButton({ app.scope.launch { app.sync.now() } }) { Text(tr("Sincronizează acum", "Sync now")) }
+                        TextButton({ app.scope.launch { app.sync.stop() } }) { Text(tr("Oprește", "Stop")) }
                     }
                 }
             }
 
-            SectionTitle("Copie de siguranță")
+            SectionTitle(tr("Copie de siguranță", "Backup"))
             Card {
-                Text("Notițele, caietele, progresul și planurile sunt doar pe acest dispozitiv. Salvează-le din când în când într-un fișier, de exemplu în Google Drive. Cărțile și înregistrările nu intră în copie.", color = muted)
+                Text(tr("Notițele, caietele, progresul și planurile sunt doar pe acest dispozitiv. Salvează-le din când în când într-un fișier, de exemplu în Google Drive. Cărțile și înregistrările nu intră în copie.", "Notes, notebooks, progress and plans are only on this device. Save them to a file from time to time, for example in Google Drive. Books and recordings are not included."), color = muted)
                 FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ saveBackup.launch("voxify-${LocalDate.now()}.json") }) { Text("Salvează o copie") }
-                    OutlinedButton({ openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Adu înapoi o copie") }
+                    OutlinedButton({ saveBackup.launch("voxify-${LocalDate.now()}.json") }) { Text(tr("Salvează o copie", "Save a copy")) }
+                    OutlinedButton({ openBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(tr("Adu înapoi o copie", "Restore a copy")) }
                 }
             }
 
-            SectionTitle("Versiune")
+            SectionTitle(tr("Versiune", "Version"))
             Card {
-                Text("Voxify $version. Versiunea nouă se instalează peste aceasta, iar cărțile și notițele rămân.", color = muted)
-                OutlinedButton({ links.openUri(LATEST) }, Modifier.padding(top = 8.dp)) { Text("Descarcă ultima versiune") }
+                Text(tr("Voxify $version. Versiunea nouă se instalează peste aceasta, iar cărțile și notițele rămân.", "Voxify $version. A new version installs over this one, and your books and notes stay."), color = muted)
+                OutlinedButton({ links.openUri(LATEST) }, Modifier.padding(top = 8.dp)) { Text(tr("Descarcă ultima versiune", "Download the latest version")) }
             }
 
         }
@@ -261,15 +268,15 @@ private fun SpellingDialog(onClose: () -> Unit, onSave: (String, String) -> Unit
     var written by rememberSaveable { mutableStateOf("") }
     var said by rememberSaveable { mutableStateOf("") }
     AlertDialog(
-        onClose, title = { Text("Cum se citește") },
+        onClose, title = { Text(tr("Cum se citește", "How it is read")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(written, { written = it }, label = { Text("Cum e scris în carte") }, placeholder = { Text("Spurgeon") }, singleLine = true)
-                OutlinedTextField(said, { said = it }, label = { Text("Cum să se audă") }, placeholder = { Text("Spărgin") }, singleLine = true)
+                OutlinedTextField(written, { written = it }, label = { Text(tr("Cum e scris în carte", "As written in the book")) }, placeholder = { Text("Spurgeon") }, singleLine = true)
+                OutlinedTextField(said, { said = it }, label = { Text(tr("Cum să se audă", "How it should sound")) }, placeholder = { Text("Spărgin") }, singleLine = true)
             }
         },
-        confirmButton = { TextButton({ onSave(written.trim(), said.trim()) }, enabled = written.isNotBlank() && said.isNotBlank()) { Text("Salvează") } },
-        dismissButton = { TextButton(onClose) { Text("Renunță") } },
+        confirmButton = { TextButton({ onSave(written.trim(), said.trim()) }, enabled = written.isNotBlank() && said.isNotBlank()) { Text(tr("Salvează", "Save")) } },
+        dismissButton = { TextButton(onClose) { Text(tr("Renunță", "Cancel")) } },
     )
 }
 
@@ -284,6 +291,6 @@ private fun Step(n: Int, text: String) = Row { Text("$n.", Modifier.padding(end 
 
 @Composable
 private fun TestRow(testing: Boolean, onTest: (Lang) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    OutlinedButton({ onTest(Lang.RO) }, enabled = !testing) { Text("Ascultă în română") }
-    OutlinedButton({ onTest(Lang.EN) }, enabled = !testing) { Text("În engleză") }
+    OutlinedButton({ onTest(Lang.RO) }, enabled = !testing) { Text(tr("Ascultă în română", "Listen in Romanian")) }
+    OutlinedButton({ onTest(Lang.EN) }, enabled = !testing) { Text(tr("În engleză", "In English")) }
 }

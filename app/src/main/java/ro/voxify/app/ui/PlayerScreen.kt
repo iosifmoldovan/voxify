@@ -2,6 +2,9 @@
 
 package ro.voxify.app.ui
 
+import androidx.compose.material.icons.rounded.DirectionsCar
+import ro.voxify.app.VoxifyApp
+import ro.voxify.app.Texts
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Process
@@ -92,9 +95,10 @@ import ro.voxify.app.data.NoteKind
 import ro.voxify.app.data.Settings
 import ro.voxify.app.player.NowPlaying
 import ro.voxify.app.player.SleepTimer
+import ro.voxify.app.tr
 
 val speeds = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
-fun speedLabel(s: Float) = "%.2f".format(s).trimEnd('0').trimEnd('.', ',').replace('.', ',') + "×"
+fun speedLabel(s: Float) = "%.2f".format(s).trimEnd('0').trimEnd('.', ',').replace(',', '.').let { if (Texts.english) it else it.replace('.', ',') } + "×"
 
 @Composable
 fun PlayerScreen(nav: NavHostController, settings: Settings) {
@@ -102,6 +106,8 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
     val now = app.player.now.collectAsStateWithLifecycle().value
     val problem by app.narrator.problem.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
+    var car by rememberSaveable { mutableStateOf(false) }
+    val message = LocalMessage.current
     var failed by remember { mutableStateOf(false) }
     val books by app.library.books.collectAsStateWithLifecycle(null)
     val book = books?.firstOrNull { it.id == now?.bookId }
@@ -121,43 +127,51 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
     val page = MaterialTheme.colorScheme.background
     val glow = lerp(page, coverColor(book) ?: page, if (light) 0.28f else 0.5f)
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to glow, 0.62f to page)).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        PlayerBar(nav, now?.title.orEmpty(), now?.author.orEmpty(), now != null) { sheet = "chapters" }
+        PlayerBar(nav, now?.title.orEmpty(), now?.author.orEmpty(), now != null, { car = true }) { sheet = "chapters" }
         when {
             now != null -> PlayerBody(now, book, settings, problem?.message, onSheet = { sheet = it }, onSettings = { nav.navigate("settings") { launchSingleTop = true } }, onRead = dropUnlessResumed { nav.popBackStack(); nav.reader(now.bookId) })
             failed -> Box(Modifier.weight(1f).padding(36.dp), contentAlignment = Alignment.Center) {
-                Text("Nu am putut pregăti cartea. Închide și încearcă din nou.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(tr("Nu am putut pregăti cartea. Închide și încearcă din nou.", "The book couldn't be prepared. Close and try again."), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            else -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("Pregătesc cartea…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            else -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text(tr("Pregătesc cartea…", "Preparing the book…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 
+    if (now != null && car) CarMode(now, book, settings.skipSeconds, { message(app.mark(now)) }) { car = false }
     if (now != null) when (sheet) {
         "chapters" -> openBook(now.bookId)?.let { ChapterSheet(it, now.chapter, { sheet = null }) { at -> sheet = null; if (at.block == 0) app.player.goToChapter(at.chapter) else app.scope.launch { app.db.books().get(now.bookId)?.let { app.player.play(it, at) } } } }
         "speed" -> Choices(
-            "Viteza acestei cărți", speeds.map { it to speedLabel(it) }, now.speed, { sheet = null },
+            tr("Viteza acestei cărți", "Speed of this book"), speeds.map { it to speedLabel(it) }, now.speed, { sheet = null },
             footer = {
-                if (now.speed != settings.speed) TextButton({ sheet = null; app.scope.launch { app.settings.update { it.copy(speed = now.speed) }; app.player.setSpeed(null) } }) { Text("Folosește ${speedLabel(now.speed)} la toate cărțile") }
+                if (now.speed != settings.speed) TextButton({ sheet = null; app.scope.launch { app.settings.update { it.copy(speed = now.speed) }; app.player.setSpeed(null) } }) { Text(tr("Folosește ${speedLabel(now.speed)} la toate cărțile", "Use ${speedLabel(now.speed)} for all books")) }
             },
         ) { v -> app.player.setSpeed(v.takeIf { it != settings.speed }) }
         "sleep" -> {
             val sleep by app.player.sleep.collectAsStateWithLifecycle()
             Choices(
-                "Oprește după", listOf(null to "Niciodată", 10 to "10 min", 15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "1 oră", -1 to "La finalul capitolului"),
+                tr("Oprește după", "Stop after"), listOf(null to tr("Niciodată", "Never"), 10 to "10 min", 15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to tr("1 oră", "1 hour"), -1 to tr("La finalul capitolului", "At the end of the chapter")),
                 when (sleep) { null -> null; SleepTimer.EndOfChapter -> -1; else -> 0 }, { sheet = null },
             ) { m -> app.player.setSleep(when (m) { null -> null; -1 -> SleepTimer.EndOfChapter; else -> SleepTimer.At(SystemClock.elapsedRealtime() + m * 60_000L) }) }
         }
     }
 }
 
+/** Keeps the place being heard. Returns what to tell the listener. */
+private fun VoxifyApp.mark(now: NowPlaying): String {
+    scope.launch { library.addNote(Note(bookId = now.bookId, kind = NoteKind.BOOKMARK, chapter = now.chapter, block = now.segment.block, start = now.segment.start, endBlock = now.segment.block, end = now.segment.end, quote = now.sentence.ifBlank { tr("${now.chapterTitle}, la ${clock(now.elapsedMs)}", "${now.chapterTitle}, at ${clock(now.elapsedMs)}") }, createdAt = System.currentTimeMillis())) }
+    return if (now.recorded) tr("Am pus un semn aici. Îl găsești în Notițe.", "Marked. You'll find it in Notes.") else tr("Am salvat fraza în Notițe.", "The sentence is saved in Notes.")
+}
+
 @Composable
-private fun PlayerBar(nav: NavHostController, title: String, author: String, chapters: Boolean, onChapters: () -> Unit) =
+private fun PlayerBar(nav: NavHostController, title: String, author: String, chapters: Boolean, onCar: () -> Unit, onChapters: () -> Unit) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        BackButton(nav, Icons.Rounded.KeyboardArrowDown, "Închide")
+        BackButton(nav, Icons.Rounded.KeyboardArrowDown, tr("Închide", "Close"))
+        IconButton(onCar, enabled = chapters) { Icon(Icons.Rounded.DirectionsCar, tr("Mod mașină", "Car mode")) }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (author.isNotBlank()) Text(author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onChapters, enabled = chapters) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, "Capitole") }
+        IconButton(onChapters, enabled = chapters) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, tr("Capitole", "Chapters")) }
     }
 
 @Composable
@@ -200,7 +214,7 @@ private fun CoverOrText(now: NowPlaying, book: Book?, modifier: Modifier) {
         BoxWithConstraints(modifier, contentAlignment = Alignment.Center) { if (book != null) PlayerCover(book, minOf(maxWidth * 0.66f, maxHeight * 0.61f, 300.dp)) }
         return
     }
-    val label = if (asText) "Arată coperta" else "Arată textul care se citește"
+    val label = if (asText) tr("Arată coperta", "Show the cover") else tr("Arată textul care se citește", "Show the text being read")
     BoxWithConstraints(modifier.clickable(onClickLabel = label) { asText = !asText }, contentAlignment = Alignment.Center) {
         if (asText || book == null) Sentence(now, Modifier.fillMaxSize())
         else PlayerCover(book, minOf(maxWidth * 0.66f, maxHeight * 0.61f, 300.dp))
@@ -227,7 +241,7 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
     val ear = MaterialTheme.colorScheme.tertiary
     val progress = dragging ?: if (now.chapterMs == 0L) 0f else (now.elapsedMs.toFloat() / now.chapterMs).coerceIn(0f, 1f)
     Column(modifier.padding(horizontal = 20.dp)) {
-        val notice = now.error ?: problem.takeIf { !now.recorded } ?: "Adaugă o cheie Google în Setări ca să asculți cu vocea naturală.".takeIf { settings.naturalVoice && !settings.hasGoogleKey && !now.natural }.takeIf { !now.recorded }
+        val notice = now.error ?: problem.takeIf { !now.recorded } ?: tr("Adaugă o cheie Google în Setări ca să asculți cu vocea naturală.", "Add a Google key in Settings to listen with the natural voice.").takeIf { settings.naturalVoice && !settings.hasGoogleKey && !now.natural }.takeIf { !now.recorded }
         if (notice != null) Surface(onSettings, Modifier.fillMaxWidth().padding(bottom = 14.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(notice, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -235,13 +249,13 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
         Text(now.chapterTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
             listOfNotNull(
-                "${now.chapter + 1} din ${now.chapterCount}".takeIf { now.chapterCount > 1 },
-                book?.let { "încă ${duration(minutesOf(((it.totalChars - it.doneChars).coerceAtLeast(0) / now.speed).toLong()))} din carte" },
+                tr("${now.chapter + 1} din ${now.chapterCount}", "${now.chapter + 1} of ${now.chapterCount}").takeIf { now.chapterCount > 1 },
+                book?.let { tr("încă ${duration(minutesOf(((it.totalChars - it.doneChars).coerceAtLeast(0) / now.speed).toLong()))} din carte", "${duration(minutesOf(((it.totalChars - it.doneChars).coerceAtLeast(0) / now.speed).toLong()))} left in the book") },
             ).joinToString(" · "),
             Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         StepSlider(
-            "Poziția în capitol", progress, 0f..1f, 0,
+            tr("Poziția în capitol", "Position in the chapter"), progress, 0f..1f, 0,
             colors = SliderDefaults.colors(thumbColor = ear, activeTrackColor = ear, inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant),
             onFinished = { dragging?.let { app.player.seekInChapter((it * now.chapterMs).toLong()) }; dragging = null },
         ) { dragging = it }
@@ -251,21 +265,20 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
             Text("−" + clock(((now.chapterMs - shown).coerceAtLeast(0) / now.speed).toLong()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ app.player.goToChapter(if (now.elapsedMs > 4000 || now.chapter == 0) now.chapter else now.chapter - 1) }, Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipPrevious, "Capitolul anterior", Modifier.size(30.dp)) }
-            SkipButton(Icons.Rounded.FastRewind, "Înapoi", settings.skipSeconds) { app.player.jump(-app.player.skipMs) }
+            IconButton({ app.player.goToChapter(if (now.elapsedMs > 4000 || now.chapter == 0) now.chapter else now.chapter - 1) }, Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipPrevious, tr("Capitolul anterior", "Previous chapter"), Modifier.size(30.dp)) }
+            SkipButton(Icons.Rounded.FastRewind, tr("Înapoi", "Back"), settings.skipSeconds) { app.player.jump(-app.player.skipMs) }
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) { PlayButton(now, app.player::toggle, Modifier.size(88.dp), 48) }
-            SkipButton(Icons.Rounded.FastForward, "Înainte", settings.skipSeconds) { app.player.jump(app.player.skipMs) }
-            IconButton({ app.player.goToChapter(now.chapter + 1) }, Modifier.size(48.dp), enabled = now.chapter < now.chapterCount - 1) { Icon(Icons.Rounded.SkipNext, "Capitolul următor", Modifier.size(30.dp)) }
+            SkipButton(Icons.Rounded.FastForward, tr("Înainte", "Forward"), settings.skipSeconds) { app.player.jump(app.player.skipMs) }
+            IconButton({ app.player.goToChapter(now.chapter + 1) }, Modifier.size(48.dp), enabled = now.chapter < now.chapterCount - 1) { Icon(Icons.Rounded.SkipNext, tr("Capitolul următor", "Next chapter"), Modifier.size(30.dp)) }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Tool(Icons.Rounded.Speed, speedLabel(now.speed), active = now.speed != settings.speed, description = "Viteza ${speedLabel(now.speed)}") { onSheet("speed") }
-            Tool(Icons.Rounded.Bedtime, when (val s = sleep) { null -> "Somn"; is SleepTimer.At -> "${((s.elapsedRealtime - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1)} min"; SleepTimer.EndOfChapter -> "Capitol" }, active = sleep != null) { onSheet("sleep") }
-            Tool(Icons.Rounded.BookmarkAdd, "Semn") {
-                app.scope.launch { app.library.addNote(Note(bookId = now.bookId, kind = NoteKind.BOOKMARK, chapter = now.chapter, block = now.segment.block, start = now.segment.start, endBlock = now.segment.block, end = now.segment.end, quote = now.sentence.ifBlank { "${now.chapterTitle}, la ${clock(now.elapsedMs)}" }, createdAt = System.currentTimeMillis())) }
-                message(if (now.recorded) "Am pus un semn aici. Îl găsești în Notițe." else "Am salvat fraza în Notițe.")
+            Tool(Icons.Rounded.Speed, speedLabel(now.speed), active = now.speed != settings.speed, description = tr("Viteza ${speedLabel(now.speed)}", "Speed ${speedLabel(now.speed)}")) { onSheet("speed") }
+            Tool(Icons.Rounded.Bedtime, when (val s = sleep) { null -> tr("Somn", "Sleep"); is SleepTimer.At -> "${((s.elapsedRealtime - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1)} min"; SleepTimer.EndOfChapter -> tr("Capitol", "Chapter") }, active = sleep != null) { onSheet("sleep") }
+            Tool(Icons.Rounded.BookmarkAdd, tr("Semn", "Mark")) {
+                message(app.mark(now))
             }
             VoiceNoteTool(now) { label, click -> Tool(Icons.Rounded.Mic, label, onClick = click) }
-            if (!now.recorded) Tool(Icons.AutoMirrored.Rounded.MenuBook, "Citește", onClick = onRead)
+            if (!now.recorded) Tool(Icons.AutoMirrored.Rounded.MenuBook, tr("Citește", "Read"), onClick = onRead)
         }
     }
 }
@@ -280,16 +293,16 @@ private fun SleepCard(now: NowPlaying) {
     if (timer == null && slept == null) return
     Surface(Modifier.fillMaxWidth().padding(bottom = 14.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         if (timer != null) Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Mă opresc în ${count(((timer.elapsedRealtime - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1), "minut", "minute")}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton({ player.moreSleep(10) }) { Text("Încă 10 minute") }
+            Text(tr("Mă opresc în ${count(((timer.elapsedRealtime - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1), "minut", "minute")}", "Stopping in ${count(((timer.elapsedRealtime - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1), "minute", "minutes")}"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton({ player.moreSleep(10) }) { Text(tr("Încă 10 minute", "10 more minutes")) }
         } else if (slept != null) Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Ai adormit ascultând?", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                IconButton({ player.slept.value = null }) { Icon(Icons.Rounded.Close, "Nu, continui de aici") }
+                Text(tr("Ai adormit ascultând?", "Did you fall asleep listening?"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                IconButton({ player.slept.value = null }) { Icon(Icons.Rounded.Close, tr("Nu, continui de aici", "No, continue from here")) }
             }
             Row {
-                TextButton({ player.slept.value = null; player.jump(-5 * 60_000L) }) { Text("5 minute înapoi") }
-                TextButton({ player.slept.value = null; player.goTo(slept.from) }) { Text("De la pornirea temporizatorului") }
+                TextButton({ player.slept.value = null; player.jump(-5 * 60_000L) }) { Text(tr("5 minute înapoi", "5 minutes back")) }
+                TextButton({ player.slept.value = null; player.goTo(slept.from) }) { Text(tr("De la pornirea temporizatorului", "From when the timer was set")) }
             }
         }
     }
@@ -297,7 +310,7 @@ private fun SleepCard(now: NowPlaying) {
 
 @Composable
 private fun SkipButton(icon: ImageVector, label: String, seconds: Int, onClick: () -> Unit) = Column(
-    Modifier.clip(CircleShape).clickable(onClickLabel = label, onClick = onClick).size(68.dp).semantics(mergeDescendants = true) { contentDescription = "$label $seconds secunde" },
+    Modifier.clip(CircleShape).clickable(onClickLabel = label, onClick = onClick).size(68.dp).semantics(mergeDescendants = true) { contentDescription = tr("$label $seconds secunde", "$label $seconds seconds") },
     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
 ) { Icon(icon, null, Modifier.size(34.dp)); Text("$seconds s", style = MaterialTheme.typography.labelMedium) }
 

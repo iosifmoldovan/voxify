@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import ro.voxify.app.tr
 import ro.voxify.core.Article
 import ro.voxify.core.AudioChapters
 import ro.voxify.core.AudioMark
@@ -205,7 +206,7 @@ class Library(
                 val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
                 db.books().byFingerprint(fingerprint)?.let {
                     folder.deleteRecursively()
-                    return@withContext ImportResult.Done(it.id, "„${it.title}” este deja în bibliotecă.")
+                    return@withContext ImportResult.Done(it.id, tr("„${it.title}” este deja în bibliotecă.", "“${it.title}” is already in your library."))
                 }
                 val tags = files.first().tags
                 val title = tags.album ?: tags.title.takeIf { files.size == 1 } ?: bookName(name)
@@ -232,10 +233,10 @@ class Library(
 
     private fun chaptersOf(f: Recorded, file: File, number: Int, count: Int): List<Triple<String, Long, Long>> {
         val marks = AudioChapters.read(file).filter { it.startMs < f.tags.durationMs - 500 }
-        if (marks.size < 2) return listOf(Triple(f.tags.title.takeIf { count > 1 && it != f.tags.album } ?: if (count > 1) bookName(f.name) else "Înregistrarea", 0L, f.tags.durationMs))
+        if (marks.size < 2) return listOf(Triple(f.tags.title.takeIf { count > 1 && it != f.tags.album } ?: if (count > 1) bookName(f.name) else tr("Înregistrarea", "Recording"), 0L, f.tags.durationMs))
         // What comes before the first mark must not be lost.
-        val all = if (marks[0].startMs > 1_000) listOf(AudioMark("Început", 0)) + marks else listOf(marks[0].copy(startMs = 0)) + marks.drop(1)
-        return all.mapIndexed { i, m -> Triple(m.title.ifBlank { "Capitolul ${i + 1}" }, m.startMs, all.getOrNull(i + 1)?.startMs ?: f.tags.durationMs) }
+        val all = if (marks[0].startMs > 1_000) listOf(AudioMark(tr("Început", "Opening"), 0)) + marks else listOf(marks[0].copy(startMs = 0)) + marks.drop(1)
+        return all.mapIndexed { i, m -> Triple(m.title.ifBlank { tr("Capitolul ${i + 1}", "Chapter ${i + 1}") }, m.startMs, all.getOrNull(i + 1)?.startMs ?: f.tags.durationMs) }
     }
 
     private fun copy(uri: Uri, file: File, digest: MessageDigest) {
@@ -253,14 +254,14 @@ class Library(
         }
     }
 
-    private fun bookName(name: String) = name.substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { "Carte fără titlu" }
+    private fun bookName(name: String) = name.substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { tr("Carte fără titlu", "Untitled book") }
 
     /** Text shared from another app becomes a book of its own. */
     fun importText(title: String?, text: String) = scope.launch {
         val clean = text.trim()
         if (clean.isEmpty()) return@launch
         Article.link(clean)?.let { importPage(it); return@launch }
-        val name = (title?.takeIf { it.isNotBlank() } ?: clean.lineSequence().first()).replace(Regex("[^\\p{L}\\p{N} ,_-]+"), " ").trim().take(60).trim().ifEmpty { "Text partajat" }
+        val name = (title?.takeIf { it.isNotBlank() } ?: clean.lineSequence().first()).replace(Regex("[^\\p{L}\\p{N} ,_-]+"), " ").trim().take(60).trim().ifEmpty { tr("Text partajat", "Shared text") }
         tidying.join()
         val folder = File(context.cacheDir, "shared-${UUID.randomUUID()}")
         try {
@@ -274,15 +275,15 @@ class Library(
     /** An article from the web, or the file behind a link. */
     private suspend fun importPage(url: String) {
         tidying.join()
-        _import.value = ImportProgress("Articolul", null)
+        _import.value = ImportProgress(tr("Articolul", "The article"), null)
         val folder = File(context.cacheDir, "page-${UUID.randomUUID()}")
         try {
             val file = withContext(Dispatchers.IO) { folder.mkdirs(); pages.fetch(url, folder) }
-            importOne(Uri.fromFile(file), "Articolul este în bibliotecă.")
+            importOne(Uri.fromFile(file), tr("Articolul este în bibliotecă.", "The article is in your library."))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            results.send(ImportResult.Failed(if (e is WebPages.NoArticle) "Nu am găsit un articol pe pagina aceasta. Poate cere abonament sau cont." else "Pagina nu a putut fi deschisă. Verifică internetul și încearcă din nou."))
+            results.send(ImportResult.Failed(if (e is WebPages.NoArticle) tr("Nu am găsit un articol pe pagina aceasta. Poate cere abonament sau cont.", "No article was found on this page. It may need a subscription or an account.") else tr("Pagina nu a putut fi deschisă. Verifică internetul și încearcă din nou.", "The page couldn't be opened. Check your internet connection and try again.")))
         } finally {
             _import.value = null
             withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
@@ -308,11 +309,11 @@ class Library(
                 val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
                 db.books().byFingerprint(fingerprint)?.let {
                     dir.deleteRecursively()
-                    return@withContext ImportResult.Done(it.id, "„${it.title}” este deja în bibliotecă.")
+                    return@withContext ImportResult.Done(it.id, tr("„${it.title}” este deja în bibliotecă.", "“${it.title}” is already in your library."))
                 }
                 val book = parse(id, file, name, fingerprint)
                 db.books().insert(book)
-                ImportResult.Done(id, if (File(dir, BIBLE).exists()) bibleNote(File(dir, BIBLE).readText()) else if (book.hasText) done else "PDF-ul conține poze ale paginilor. Recunosc textul acum; între timp îl poți citi, iar la final îl poți și asculta.")
+                ImportResult.Done(id, if (File(dir, BIBLE).exists()) bibleNote(File(dir, BIBLE).readText()) else if (book.hasText) done else tr("PDF-ul conține poze ale paginilor. Recunosc textul acum; între timp îl poți citi, iar la final îl poți și asculta.", "This PDF is made of page pictures. Its text is being recognised now; you can read it meanwhile, and listen to it once that is done."))
             } catch (e: Throwable) {
                 dir.deleteRecursively()
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -325,15 +326,15 @@ class Library(
         results.send(result)
     }
 
-    private fun bibleNote(missing: String) = "Biblia este gata: 66 de cărți, pe versete. Trimiterile din toate cărțile duc acum la ea." +
-        if (missing.isEmpty()) "" else " În PDF nu am găsit numărul pentru: ${missing.split(", ").let { if (it.size > 6) it.take(6).joinToString(", ") + " și încă ${it.size - 6}" else it.joinToString(", ") }}."
+    private fun bibleNote(missing: String) = tr("Biblia este gata: 66 de cărți, pe versete. Trimiterile din toate cărțile duc acum la ea.", "The Bible is ready: 66 books, verse by verse. References in all your books now open it.") +
+        if (missing.isEmpty()) "" else tr(" În PDF nu am găsit numărul pentru: ${missing.split(", ").let { if (it.size > 6) it.take(6).joinToString(", ") + " și încă ${it.size - 6}" else it.joinToString(", ") }}.", " These have no verse number in the PDF: ${missing.split(", ").let { if (it.size > 6) it.take(6).joinToString(", ") + " and ${it.size - 6} more" else it.joinToString(", ") }}.")
 
-    private fun explain(e: Throwable) = if (e is IOException && context.filesDir.usableSpace < 50L * 1024 * 1024) "nu mai este loc pe telefon." else when (e) {
-        is ProtectedBookException -> "cartea este protejată (DRM) și nu poate fi deschisă în altă aplicație."
-        is InvalidPasswordException -> "PDF-ul are parolă. Salvează o copie fără parolă și încearcă din nou."
-        is MobiException -> "formatul Kindle/MOBI nu este acceptat. Convertește cartea în EPUB, de exemplu cu programul Calibre."
-        is OutOfMemoryError -> "fișierul este prea mare pentru memoria telefonului."
-        else -> "nu am putut citi fișierul. Aplicația acceptă EPUB, PDF, DOCX, TXT, MP3 și M4B."
+    private fun explain(e: Throwable) = if (e is IOException && context.filesDir.usableSpace < 50L * 1024 * 1024) tr("nu mai este loc pe telefon.", "the phone is out of space.") else when (e) {
+        is ProtectedBookException -> tr("cartea este protejată (DRM) și nu poate fi deschisă în altă aplicație.", "the book is protected (DRM) and can't be opened in another app.")
+        is InvalidPasswordException -> tr("PDF-ul are parolă. Salvează o copie fără parolă și încearcă din nou.", "the PDF has a password. Save a copy without it and try again.")
+        is MobiException -> tr("formatul Kindle/MOBI nu este acceptat. Convertește cartea în EPUB, de exemplu cu programul Calibre.", "Kindle/MOBI files are not supported. Convert the book to EPUB, for example with Calibre.")
+        is OutOfMemoryError -> tr("fișierul este prea mare pentru memoria telefonului.", "the file is too large for the phone's memory.")
+        else -> tr("nu am putut citi fișierul. Aplicația acceptă EPUB, PDF, DOCX, TXT, MP3 și M4B.", "the file couldn't be read. The app accepts EPUB, PDF, DOCX, TXT, MP3 and M4B.")
     }
 
     private class MobiException : Exception()
@@ -368,7 +369,7 @@ class Library(
                 }
                 val lang = Language.detect(cleaner.sample)
                 val chapters = if (hasText) cleaner.clean(lang)
-                else listOf(Chapter("Pagini", raw.pages.indices.map { Block(BlockKind.IMAGE, "", page = it) }))
+                else listOf(Chapter(tr("Pagini", "Pages"), raw.pages.indices.map { Block(BlockKind.IMAGE, "", page = it) }))
                 val title = raw.title.takeIf { it.length > 2 && !it.contains("Microsoft Word", true) && !Regex("\\.(docx?|indd|qxd|pdf|rtf)$", RegexOption.IGNORE_CASE).containsMatchIn(it) && it != "untitled" }
                 ro.voxify.core.ParsedBook(BookContent(title ?: fallback, raw.author, lang, chapters), null)
             }
@@ -417,7 +418,7 @@ class Library(
 
     private fun displayName(uri: Uri): String = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Carte"
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: tr("Carte", "Book")
 
     /** Saves the shared position; small steps forward count towards the reading plan, jumps do not. */
     suspend fun moveTo(id: String, position: Position, source: Source, hasText: Boolean? = null) = moveLock.withLock {

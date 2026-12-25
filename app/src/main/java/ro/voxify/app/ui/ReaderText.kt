@@ -51,6 +51,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import ro.voxify.app.data.MarkStyle
 import ro.voxify.app.data.Paper
 import ro.voxify.app.data.ReaderFont
+import ro.voxify.app.tr
 import ro.voxify.core.Block
 import ro.voxify.core.BlockKind
 import ro.voxify.core.Position
@@ -205,7 +206,7 @@ class BlockActions(val onLayout: (TextLayoutResult) -> Unit, val onOpen: () -> U
 fun BlockView(block: Block, index: Int, base: TextStyle, colors: Page, image: (String) -> File, marks: List<Mark>, active: IntRange?, selected: IntRange?, actions: BlockActions) {
     val frame = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 24.dp)
     when (block.kind) {
-        BlockKind.IMAGE -> block.image?.let { AsyncImage(image(it), "Ilustrație", frame.padding(vertical = 14.dp).clickable(null, null) { actions.onOpen() }, contentScale = ContentScale.FillWidth) }
+        BlockKind.IMAGE -> block.image?.let { AsyncImage(image(it), tr("Ilustrație", "Illustration"), frame.padding(vertical = 14.dp).clickable(null, null) { actions.onOpen() }, contentScale = ContentScale.FillWidth) }
         BlockKind.SCENE_BREAK -> Text("⁂", frame.padding(vertical = 18.dp), style = base, textAlign = TextAlign.Center)
         else -> TextBlock(block, index, blockStyle(block, base, colors), colors, frame.then(blockSpace(block.kind)), null, marks, active, selected, actions)
     }
@@ -246,8 +247,8 @@ fun TextBlock(block: Block, index: Int, style: TextStyle, colors: Page, modifier
             layout(whole.width, (slice.endInclusive - slice.start).roundToInt()) { whole.place(0, -slice.start.roundToInt()) }
         }).semantics {
             if (selected != null) this.selected = true
-            onClick("Deschide notița sau arată barele") { latest.onOpen(); true }
-            onLongClick("Selectează paragraful") { latest.onSelect(); true }
+            onClick(tr("Deschide notița sau arată barele", "Open the note or show the bars")) { latest.onOpen(); true }
+            onLongClick(tr("Selectează paragraful", "Select the paragraph")) { latest.onSelect(); true }
         }.onGloballyPositioned { c -> layout?.let { latest.onPlaced(Placed(index, it, c, slice?.start ?: 0f, slice?.endInclusive ?: c.size.height.toFloat())) } }
             .drawBehind { layout?.let { l -> lines.forEach { line(l, it) } } },
         style = style, onTextLayout = { layout = it; latest.onLayout(it) },

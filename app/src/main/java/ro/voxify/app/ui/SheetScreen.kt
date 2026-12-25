@@ -77,6 +77,7 @@ import ro.voxify.app.data.Notebook
 import ro.voxify.app.data.Notebooks
 import ro.voxify.app.data.Settings
 import ro.voxify.app.data.Sheet
+import ro.voxify.app.tr
 import ro.voxify.core.BookLink
 import ro.voxify.core.Ink
 import ro.voxify.core.InkItem
@@ -119,11 +120,11 @@ fun NotebookPane(notebookId: Long, firstSheet: Long?, settings: Settings, modifi
     Column(modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
         bar {
             Text(here?.title.orEmpty(), Modifier.weight(1f).padding(horizontal = 6.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton({ current = sheets!![at - 1].id }, enabled = at > 0) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Foaia dinainte") }
+            IconButton({ current = sheets!![at - 1].id }, enabled = at > 0) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, tr("Foaia dinainte", "Previous sheet")) }
             Text("${at + 1}/${sheets?.size ?: 0}", style = MaterialTheme.typography.bodyMedium)
-            IconButton({ current = sheets!![at + 1].id }, enabled = sheets != null && at < sheets.lastIndex) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Foaia următoare") }
-            IconButton({ app.scope.launch { val sheet = id?.let { app.db.ink().sheet(it) }; current = app.notebooks.addSheet(notebookId, sheet, sheet?.paper ?: 0) } }) { Icon(Icons.Rounded.NoteAdd, "Foaie nouă") }
-            IconButton({ options = true }) { Icon(Icons.Rounded.Description, "Foaia și trimiterea") }
+            IconButton({ current = sheets!![at + 1].id }, enabled = sheets != null && at < sheets.lastIndex) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, tr("Foaia următoare", "Next sheet")) }
+            IconButton({ app.scope.launch { val sheet = id?.let { app.db.ink().sheet(it) }; current = app.notebooks.addSheet(notebookId, sheet, sheet?.paper ?: 0) } }) { Icon(Icons.Rounded.NoteAdd, tr("Foaie nouă", "New sheet")) }
+            IconButton({ options = true }) { Icon(Icons.Rounded.Description, tr("Foaia și trimiterea", "Sheet and sharing")) }
         }
         // A sheet that changed underneath, for example from another device, is opened anew.
         if (id != null) key(id) { SheetBody(id, notebookId, tools, onOpen) }
@@ -144,7 +145,7 @@ private fun SheetBody(id: Long, notebookId: Long, tools: InkTools, onOpen: (Book
     var version by remember { mutableStateOf(0) }
     LaunchedEffect(sheet.ink) { if (sheet.ink != mine[0]) { mine[0] = sheet.ink; version++ } }
     val start = remember(version) { Ink.decode(sheet.ink) }
-    if (start == null) { Text("Foaia aceasta nu poate fi citită.", Modifier.padding(24.dp)); return }
+    if (start == null) { Text(tr("Foaia aceasta nu poate fi citită.", "This sheet can't be read."), Modifier.padding(24.dp)); return }
     val board = remember(version) { InkBoard(start) { b -> mine[0] = Ink.encode(b.items); saver.save(b.items) } }
     val painter = app.painter
     val height = Notebooks.SHEET_HEIGHT
@@ -156,7 +157,7 @@ private fun SheetBody(id: Long, notebookId: Long, tools: InkTools, onOpen: (Book
     val read = rememberInkReader()
     val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) app.scope.launch {
-            val (name, shape) = app.notebooks.importPicture(uri) ?: run { message("Poza nu a putut fi deschisă."); return@launch }
+            val (name, shape) = app.notebooks.importPicture(uri) ?: run { message(tr("Poza nu a putut fi deschisă.", "The picture couldn't be opened.")); return@launch }
             val w = minOf(600f, 900f / shape)
             val item = InkPicture(x = 200f, y = 200f, w = w, h = w * shape, file = name)
             board.add(item); tools.tool = Tool.LASSO; board.chosen = setOf(item.id)
@@ -164,7 +165,7 @@ private fun SheetBody(id: Long, notebookId: Long, tools: InkTools, onOpen: (Book
     }
     fun open(link: BookLink, listen: Boolean) = app.scope.launch {
         val book = app.db.books().byFingerprint(link.book)
-        if (book == null) message("„${link.title}” nu este pe acest dispozitiv.")
+        if (book == null) message(tr("„${link.title}” nu este pe acest dispozitiv.", "“${link.title}” is not on this device."))
         else if (listen) app.player.play(book, link.position)
         else onOpen(link, book.id)
     }
@@ -198,7 +199,7 @@ private fun SheetBody(id: Long, notebookId: Long, tools: InkTools, onOpen: (Book
         }
         val accent = Color(0xFF1C5A47)
         val paper = SheetPaper.entries.getOrElse(sheet.paper) { SheetPaper.BLANK }
-        Box(Modifier.fillMaxSize().palmGuard(tools).inkInput(host).testTag("sheet").semantics { contentDescription = "Foaie de scris" }) {
+        Box(Modifier.fillMaxSize().palmGuard(tools).inkInput(host).testTag("sheet").semantics { contentDescription = tr("Foaie de scris", "Writing sheet") }) {
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
                 val items = board.items
                 onPage(x(), y(), scale) { c -> c.clipRect(0f, 0f, Ink.PAGE, height); painter.paper(c, paper, height); painter.draw(c, items) }
@@ -206,8 +207,8 @@ private fun SheetBody(id: Long, notebookId: Long, tools: InkTools, onOpen: (Book
             androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawAtWork(board, painter, x(), y(), scale, accent) }
         }
         val extras = listOfNotNull(
-            InkExtra("Pune o poză", Icons.Rounded.Image) { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            InkExtra("Lipește ce ai copiat", Icons.Rounded.ContentPaste) {
+            InkExtra(tr("Pune o poză", "Add a picture"), Icons.Rounded.Image) { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            InkExtra(tr("Lipește ce ai copiat", "Paste what you copied"), Icons.Rounded.ContentPaste) {
                 val copies = Ink.freshCopy(InkClipboard.items, 30f, 30f)
                 board.commit(board.items + copies); tools.tool = Tool.LASSO; board.chosen = copies.map { it.id }.toSet()
             }.takeIf { InkClipboard.items.isNotEmpty() },
@@ -217,7 +218,7 @@ private fun SheetBody(id: Long, notebookId: Long, tools: InkTools, onOpen: (Book
             val link = chosen.firstNotNullOfOrNull { it.link }
             ChosenBar(
                 tools, board, Modifier.align(Alignment.TopCenter).padding(12.dp),
-                onCopy = { InkClipboard.items = chosen; message("Copiat. Îl poți lipi pe orice foaie sau pagină.") },
+                onCopy = { InkClipboard.items = chosen; message(tr("Copiat. Îl poți lipi pe orice foaie sau pagină.", "Copied. You can paste it on any sheet or page.")) },
                 onRead = { read(board) }.takeIf { chosen.any { it is ro.voxify.core.InkStroke } },
                 onEdit = (chosen.singleOrNull() as? InkText)?.let { t -> { editing = TextEditing(Offset(t.x, t.y), t) } },
                 onListen = link?.let { { open(it, true); Unit } }, onOpen = link?.let { { open(it, false); Unit } },
@@ -236,8 +237,8 @@ private fun SheetBody(id: Long, notebookId: Long, tools: InkTools, onOpen: (Book
 /** Where a clipping or a note came from. */
 @Composable
 fun LinkDialog(link: BookLink, onClose: () -> Unit, onOpen: () -> Unit, onListen: () -> Unit) = AlertDialog(
-    onClose, title = { Text(link.title.ifEmpty { "Din carte" }) }, text = { Text("Mergi la locul din carte sau ascultă de acolo.") },
-    confirmButton = { TextButton(onListen) { Text("Ascultă") } }, dismissButton = { TextButton(onOpen) { Text("Deschide în carte") } },
+    onClose, title = { Text(link.title.ifEmpty { tr("Din carte", "From a book") }) }, text = { Text(tr("Mergi la locul din carte sau ascultă de acolo.", "Go to the place in the book, or listen from there.")) },
+    confirmButton = { TextButton(onListen) { Text(tr("Ascultă", "Listen")) } }, dismissButton = { TextButton(onOpen) { Text(tr("Deschide în carte", "Open in the book")) } },
 )
 
 @Composable
@@ -247,16 +248,16 @@ private fun SheetOptions(notebook: Notebook, sheetId: Long, count: Int, onClose:
     val message = LocalMessage.current
     val sheet by remember(sheetId) { app.db.ink().watch(sheetId) }.collectAsStateWithLifecycle(null)
     val others by produceState(emptyList<Sheet>(), notebook.id) { value = app.db.ink().sheetsOf(notebook.id) }
-    fun send(make: suspend () -> java.io.File, type: String) { onClose(); app.scope.launch { try { Export.share(context, make(), type) } catch (_: java.io.IOException) { message("Fișierul nu a putut fi pregătit.") } } }
+    fun send(make: suspend () -> java.io.File, type: String) { onClose(); app.scope.launch { try { Export.share(context, make(), type) } catch (_: java.io.IOException) { message(tr("Fișierul nu a putut fi pregătit.", "The file couldn't be prepared.")) } } }
     ModalBottomSheet(onClose) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Hârtia", style = MaterialTheme.typography.titleSmall)
+            Text(tr("Hârtia", "Paper"), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SheetPaper.entries.forEach { p -> FilterChip(sheet?.paper == p.ordinal, { app.scope.launch { app.notebooks.setPaper(sheetId, p.ordinal) } }, { Text(p.label) }) }
             }
-            TextButton({ send({ Export.sheetsPdf(context, notebook.title, others.map { app.db.ink().sheet(it.id) ?: it }, app.painter) }, "application/pdf") }) { Icon(Icons.Rounded.PictureAsPdf, null); Text("Trimite caietul ca PDF", Modifier.padding(start = 10.dp)) }
-            TextButton({ send({ Export.sheetPicture(context, notebook.title, sheet!!, app.painter) }, "image/png") }, enabled = sheet != null) { Icon(Icons.Rounded.IosShare, null); Text("Trimite foaia ca imagine", Modifier.padding(start = 10.dp)) }
-            if (count > 1) TextButton({ onClose(); onDeleted(); app.scope.launch { sheet?.let { app.notebooks.deleteSheet(it) } } }) { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error); Text("Șterge foaia", Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.error) }
+            TextButton({ send({ Export.sheetsPdf(context, notebook.title, others.map { app.db.ink().sheet(it.id) ?: it }, app.painter) }, "application/pdf") }) { Icon(Icons.Rounded.PictureAsPdf, null); Text(tr("Trimite caietul ca PDF", "Share the notebook as PDF"), Modifier.padding(start = 10.dp)) }
+            TextButton({ send({ Export.sheetPicture(context, notebook.title, sheet!!, app.painter) }, "image/png") }, enabled = sheet != null) { Icon(Icons.Rounded.IosShare, null); Text(tr("Trimite foaia ca imagine", "Share the sheet as an image"), Modifier.padding(start = 10.dp)) }
+            if (count > 1) TextButton({ onClose(); onDeleted(); app.scope.launch { sheet?.let { app.notebooks.deleteSheet(it) } } }) { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error); Text(tr("Șterge foaia", "Delete the sheet"), Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.error) }
         }
     }
 }

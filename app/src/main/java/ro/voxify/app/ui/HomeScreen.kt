@@ -36,6 +36,7 @@ import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.DayLog
 import ro.voxify.app.data.Settings
+import ro.voxify.app.tr
 import ro.voxify.core.ReadingPlan
 
 /** Where one goes on: the book in hand, what is planned for today, and a few shelves to choose from. */
@@ -55,8 +56,8 @@ fun HomeScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
         item {
             ScreenTitle(greeting(LocalTime.now().hour), Modifier.padding(start = 20.dp, end = 8.dp)) {
-                if (all.isNotEmpty()) FilledTonalIconButton(add) { Icon(Icons.Rounded.Add, "Adaugă cărți") }
-                IconButton({ nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Rounded.Settings, "Setări") }
+                if (all.isNotEmpty()) FilledTonalIconButton(add) { Icon(Icons.Rounded.Add, tr("Adaugă cărți", "Add books")) }
+                IconButton({ nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Rounded.Settings, tr("Setări", "Settings")) }
             }
         }
         import?.let { state -> item { Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) { ImportCard(state) } } }
@@ -76,11 +77,11 @@ fun HomeScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
         if (planned.isNotEmpty()) item { TodayStrip(planned, days, today) { nav.navigate("plan") { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } } }
 
         val reading = all.filter { it.isStarted && !it.isFinished && it.id != current?.id }
-        if (reading.isNotEmpty()) item { BookRow("Continuă și cu", reading.take(12), ::open) }
+        if (reading.isNotEmpty()) item { BookRow(tr("Continuă și cu", "Also continue with"), reading.take(12), ::open) }
         val fresh = all.filter { !it.isStarted && !it.isFinished }.sortedByDescending { it.addedAt }
-        if (fresh.isNotEmpty()) item { BookRow(if (current == null) "Alege prima carte" else "Adăugate recent", fresh.take(12), ::open) }
+        if (fresh.isNotEmpty()) item { BookRow(if (current == null) tr("Alege prima carte", "Choose your first book") else tr("Adăugate recent", "Recently added"), fresh.take(12), ::open) }
         val favorites = all.filter { it.favorite }
-        if (favorites.isNotEmpty()) item { BookRow("Favorite", favorites.take(12), ::open) }
+        if (favorites.isNotEmpty()) item { BookRow(tr("Favorite", "Favorites"), favorites.take(12), ::open) }
         collections.forEach { c ->
             val inside = inCollections.filter { it.collectionId == c.id }.map { it.bookId }.toSet()
             val books = all.filter { it.id in inside }
@@ -90,18 +91,18 @@ fun HomeScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
 }
 
 fun greeting(hour: Int): String = when (hour) {
-    in 5..10 -> "Bună dimineața"
-    in 11..17 -> "Bună ziua"
-    else -> "Bună seara"
+    in 5..10 -> tr("Bună dimineața", "Good morning")
+    in 11..17 -> tr("Bună ziua", "Good afternoon")
+    else -> tr("Bună seara", "Good evening")
 }
 
 @Composable
 private fun VoiceCard(onSettings: () -> Unit, onPhone: () -> Unit) = Card(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
-    Text("Vrei o voce ca de audiobook?", style = MaterialTheme.typography.titleMedium)
-    Text("Pune o singură dată cheia Google și cărțile tale sunt citite de o voce naturală. Până atunci citește vocea telefonului.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(tr("Vrei o voce ca de audiobook?", "Want an audiobook voice?"), style = MaterialTheme.typography.titleMedium)
+    Text(tr("Pune o singură dată cheia Google și cărțile tale sunt citite de o voce naturală. Până atunci citește vocea telefonului.", "Enter your Google key once and a natural voice reads your books. Until then, the phone's voice reads them."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(onSettings) { Text("Pune cheia") }
-        TextButton(onPhone) { Text("Nu, mulțumesc") }
+        Button(onSettings) { Text(tr("Pune cheia", "Enter the key")) }
+        TextButton(onPhone) { Text(tr("Nu, mulțumesc", "No, thanks")) }
     }
 }
 
@@ -113,10 +114,10 @@ private fun TodayStrip(planned: List<Book>, days: List<DayLog>, today: LocalDate
     Surface(onOpen, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (done >= target) "Planul de azi e gata" else "Azi: ${minutesOf(done)} din ${count(minutesOf(target), "minut", "minute")}", style = MaterialTheme.typography.titleSmall)
+                Text(if (done >= target) tr("Planul de azi e gata", "Today's plan is done") else tr("Azi: ${minutesOf(done)} din ${count(minutesOf(target), "minut", "minute")}", "Today: ${minutesOf(done)} of ${count(minutesOf(target), "minute", "minutes")}"), style = MaterialTheme.typography.titleSmall)
                 ProgressLine(if (target <= 0) 1f else done.toFloat() / target, height = 7.dp)
             }
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Deschide planul", Modifier.padding(start = 8.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, tr("Deschide planul", "Open the plan"), Modifier.padding(start = 8.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

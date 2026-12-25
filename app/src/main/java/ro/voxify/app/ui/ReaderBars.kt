@@ -97,6 +97,7 @@ import ro.voxify.app.data.PageTurn
 import ro.voxify.app.data.Paper
 import ro.voxify.app.data.ReaderFont
 import ro.voxify.app.data.Settings
+import ro.voxify.app.tr
 import ro.voxify.core.Position
 import ro.voxify.core.BookSearch
 import ro.voxify.core.Found
@@ -119,7 +120,7 @@ fun ReaderWait(nav: NavHostController, problem: String?, action: @Composable () 
     val slow by produceState(false) { delay(400); value = true }
     Column(Modifier.fillMaxSize().padding(36.dp), Arrangement.spacedBy(20.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         if (problem != null) { Text(problem, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge); action() }
-        else if (slow) { CircularProgressIndicator(); Text("Deschid cartea…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        else if (slow) { CircularProgressIndicator(); Text(tr("Deschid cartea…", "Opening the book…"), color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -137,20 +138,20 @@ fun SelectionBar(settings: Settings, silenced: Boolean, actions: SelectionAction
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))) {
         Column(Modifier.fillMaxWidth().windowInsetsPadding(safe(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                highlightColors.indices.forEach { i -> ColorButton(i, "Subliniază: ${settings.colorName(i)}") { keep { it.copy(lastColor = i) }; actions.onColor(i, style) } }
+                highlightColors.indices.forEach { i -> ColorButton(i, tr("Subliniază: ${settings.colorName(i)}", "Highlight: ${settings.colorName(i)}")) { keep { it.copy(lastColor = i) }; actions.onColor(i, style) } }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 MarkStyle.entries.forEach { m -> StyleButton(m, m == style) { keep { it.copy(lastMark = m.ordinal) } } }
                 Spacer(Modifier.width(8.dp))
-                IconButton(actions.onMeaning) { Icon(Icons.Rounded.Translate, "Definiție și traducere") }
-                actions.onExplain?.let { IconButton(it) { Icon(Icons.Rounded.AutoAwesome, "Explică pasajul") } }
-                IconButton(actions.onNote) { Icon(Icons.Rounded.EditNote, "Scrie o notiță") }
-                IconButton(actions.onClip) { Icon(Icons.Rounded.Draw, "Pune în caiet") }
-                IconButton(actions.onCopy) { Icon(Icons.Rounded.ContentCopy, "Copiază") }
-                IconButton(actions.onListen) { Icon(Icons.Rounded.Headphones, "Ascultă de aici") }
-                actions.onSilence?.let { IconButton(it) { Icon(if (silenced) Icons.Rounded.RecordVoiceOver else Icons.Rounded.VoiceOverOff, if (silenced) "Citește cu voce" else "Sari la ascultare") } }
-                actions.onCorrect?.let { IconButton(it) { Icon(Icons.Rounded.Spellcheck, "Corectează textul") } }
-                IconButton(actions.onClose) { Icon(Icons.Rounded.Close, "Închide selecția") }
+                IconButton(actions.onMeaning) { Icon(Icons.Rounded.Translate, tr("Definiție și traducere", "Definition and translation")) }
+                actions.onExplain?.let { IconButton(it) { Icon(Icons.Rounded.AutoAwesome, tr("Explică pasajul", "Explain the passage")) } }
+                IconButton(actions.onNote) { Icon(Icons.Rounded.EditNote, tr("Scrie o notiță", "Write a note")) }
+                IconButton(actions.onClip) { Icon(Icons.Rounded.Draw, tr("Pune în caiet", "Add to notebook")) }
+                IconButton(actions.onCopy) { Icon(Icons.Rounded.ContentCopy, tr("Copiază", "Copy")) }
+                IconButton(actions.onListen) { Icon(Icons.Rounded.Headphones, tr("Ascultă de aici", "Listen from here")) }
+                actions.onSilence?.let { IconButton(it) { Icon(if (silenced) Icons.Rounded.RecordVoiceOver else Icons.Rounded.VoiceOverOff, if (silenced) tr("Citește cu voce", "Read aloud") else tr("Sari la ascultare", "Skip when listening")) } }
+                actions.onCorrect?.let { IconButton(it) { Icon(Icons.Rounded.Spellcheck, tr("Corectează textul", "Correct the text")) } }
+                IconButton(actions.onClose) { Icon(Icons.Rounded.Close, tr("Închide selecția", "Close the selection")) }
             }
         }
     }
@@ -180,7 +181,7 @@ fun ChapterSheet(open: OpenBook, current: Int, onClose: () -> Unit, onPick: (Pos
         itemsIndexed(open.content.chapters) { i, c ->
             Row(Modifier.fillMaxWidth().clickable { onPick(Position(i)) }.padding(horizontal = 24.dp, vertical = 14.dp)) {
                 Text(c.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (i == current) FontWeight.Bold else null, color = if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                Text(open.index.chapterLength(i).let { if (it == 0L) "sărit" else duration(minutesOf(it)) }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(open.index.chapterLength(i).let { if (it == 0L) tr("sărit", "skipped") else duration(minutesOf(it)) }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -191,10 +192,10 @@ fun ChapterSheet(open: OpenBook, current: Int, onClose: () -> Unit, onPick: (Pos
 fun CorrectionDialog(text: String, onClose: () -> Unit, onSave: (String) -> Unit) {
     var corrected by rememberSaveable(text) { mutableStateOf(text) }
     AlertDialog(
-        onClose, title = { Text("Corectează textul") },
+        onClose, title = { Text(tr("Corectează textul", "Correct the text")) },
         text = { OutlinedTextField(corrected, { corrected = it }, Modifier.fillMaxWidth().heightIn(max = 360.dp), textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Literata)) },
-        confirmButton = { TextButton({ onSave(corrected) }, enabled = corrected.isNotBlank() && corrected.trim() != text) { Text("Salvează") } },
-        dismissButton = { TextButton(onClose) { Text("Renunță") } },
+        confirmButton = { TextButton({ onSave(corrected) }, enabled = corrected.isNotBlank() && corrected.trim() != text) { Text(tr("Salvează", "Save")) } },
+        dismissButton = { TextButton(onClose) { Text(tr("Renunță", "Cancel")) } },
     )
 }
 
@@ -213,17 +214,17 @@ fun SearchSheet(open: OpenBook, onClose: () -> Unit, onPick: (Found) -> Unit) {
         Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
                 query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).focusRequester(focus), singleLine = true, shape = MaterialTheme.shapes.medium,
-                placeholder = { Text("Caută în carte") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Șterge căutarea") } },
+                placeholder = { Text(tr("Caută în carte", "Search in the book")) }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, tr("Șterge căutarea", "Clear the search")) } },
             )
             val list = results
             Text(
                 when {
-                    query.trim().length < 2 -> "Scrie cel puțin două litere. Diacriticele nu contează."
-                    list == null -> "Caut…"
-                    list.isEmpty() -> "Nu am găsit „${query.trim()}”."
-                    list.size == BookSearch.LIMIT -> "Primele ${BookSearch.LIMIT} de rezultate"
-                    else -> count(list.size.toLong(), "rezultat", "rezultate")
+                    query.trim().length < 2 -> tr("Scrie cel puțin două litere. Diacriticele nu contează.", "Type at least two letters. Accents don't matter.")
+                    list == null -> tr("Caut…", "Searching…")
+                    list.isEmpty() -> tr("Nu am găsit „${query.trim()}”.", "“${query.trim()}” was not found.")
+                    list.size == BookSearch.LIMIT -> tr("Primele ${BookSearch.LIMIT} de rezultate", "The first ${BookSearch.LIMIT} results")
+                    else -> count(list.size.toLong(), tr("rezultat", "result"), tr("rezultate", "results"))
                 },
                 Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -245,8 +246,8 @@ fun SearchSheet(open: OpenBook, onClose: () -> Unit, onPick: (Found) -> Unit) {
     }
 }
 
-private val fonts = listOf(ReaderFont.LITERATA to "Literata", ReaderFont.ATKINSON to "Atkinson", ReaderFont.SYSTEM to "Sistem")
-private val papers = listOf(Paper.AUTO to "Automat", Paper.WHITE to "Albă", Paper.SEPIA to "Sepia", Paper.NIGHT to "Noapte")
+private val fonts get() = listOf(ReaderFont.LITERATA to "Literata", ReaderFont.ATKINSON to "Atkinson", ReaderFont.SYSTEM to tr("Sistem", "System"))
+private val papers get() = listOf(Paper.AUTO to tr("Automat", "Automatic"), Paper.WHITE to tr("Albă", "White"), Paper.SEPIA to "Sepia", Paper.NIGHT to tr("Noapte", "Night"))
 
 @Composable
 fun TextSheet(settings: Settings, pages: Boolean, onClose: () -> Unit) {
@@ -255,30 +256,39 @@ fun TextSheet(settings: Settings, pages: Boolean, onClose: () -> Unit) {
     ModalBottomSheet(onClose) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (pages) {
+                Text(tr("Paginile", "Pages"), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(settings.pdfTurn == PageTurn.PAGES, { set { it.copy(pdfTurn = PageTurn.PAGES) } }, { Text(tr("Răsfoire", "Turn pages")) })
+                    FilterChip(settings.pdfTurn == PageTurn.SCROLL, { set { it.copy(pdfTurn = PageTurn.SCROLL) } }, { Text(tr("Derulare", "Scroll")) })
+                }
+                Text(tr("Hârtie", "Paper"), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    papers.drop(1).forEach { (p, label) -> FilterChip(settings.paper == p || (p == Paper.WHITE && settings.paper == Paper.AUTO), { set { it.copy(paper = p) } }, { Text(label) }) }
+                }
                 SwitchRow(settings.trimPages, { on -> set { it.copy(trimPages = on) } }) {
-                    Text("Taie marginile albe")
-                    Text("Textul paginii se vede mai mare.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Taie marginile albe", "Trim the white margins"))
+                    Text(tr("Textul paginii se vede mai mare.", "The text of the page looks larger."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 return@Column
             }
-            Text("Paginile", style = MaterialTheme.typography.titleSmall)
+            Text(tr("Paginile", "Pages"), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(settings.turn == PageTurn.SCROLL, { set { it.copy(turn = PageTurn.SCROLL) } }, { Text("Derulare") })
-                FilterChip(settings.turn == PageTurn.PAGES, { set { it.copy(turn = PageTurn.PAGES) } }, { Text("Răsfoire") })
+                FilterChip(settings.turn == PageTurn.SCROLL, { set { it.copy(turn = PageTurn.SCROLL) } }, { Text(tr("Derulare", "Scroll")) })
+                FilterChip(settings.turn == PageTurn.PAGES, { set { it.copy(turn = PageTurn.PAGES) } }, { Text(tr("Răsfoire", "Turn pages")) })
             }
-            Text("Mărimea textului", style = MaterialTheme.typography.titleSmall)
+            Text(tr("Mărimea textului", "Text size"), style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("A", fontSize = 14.sp)
-                StepSlider("Mărimea textului", settings.textSize.toFloat(), 14f..34f, 19, Modifier.weight(1f).padding(horizontal = 12.dp)) { v -> set { it.copy(textSize = v.roundToInt()) } }
+                StepSlider(tr("Mărimea textului", "Text size"), settings.textSize.toFloat(), 14f..34f, 19, Modifier.weight(1f).padding(horizontal = 12.dp)) { v -> set { it.copy(textSize = v.roundToInt()) } }
                 Text("A", fontSize = 26.sp)
             }
-            Text("Spațiul dintre rânduri", style = MaterialTheme.typography.titleSmall)
-            StepSlider("Spațiul dintre rânduri", settings.lineSpacing, 1.25f..2.05f, 7) { v -> set { it.copy(lineSpacing = v) } }
+            Text(tr("Spațiul dintre rânduri", "Line spacing"), style = MaterialTheme.typography.titleSmall)
+            StepSlider(tr("Spațiul dintre rânduri", "Line spacing"), settings.lineSpacing, 1.25f..2.05f, 7) { v -> set { it.copy(lineSpacing = v) } }
             Text("Font", style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fonts.forEach { (f, label) -> FilterChip(settings.font == f, { set { it.copy(font = f) } }, { Text(label, fontFamily = f.family()) }) }
             }
-            Text("Hârtie", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+            Text(tr("Hârtie", "Paper"), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 papers.forEach { (p, label) -> FilterChip(settings.paper == p, { set { it.copy(paper = p) } }, { Text(label) }) }
             }
@@ -290,7 +300,7 @@ fun TextSheet(settings: Settings, pages: Boolean, onClose: () -> Unit) {
 @Composable
 fun MoreMenu(vararg items: Pair<String, () -> Unit>) = Box {
     var shown by remember { mutableStateOf(false) }
-    IconButton({ shown = true }) { Icon(Icons.Rounded.MoreVert, "Mai multe") }
+    IconButton({ shown = true }) { Icon(Icons.Rounded.MoreVert, tr("Mai multe", "More")) }
     androidx.compose.material3.DropdownMenu(shown, { shown = false }) {
         items.forEach { (label, action) -> androidx.compose.material3.DropdownMenuItem({ Text(label) }, { shown = false; action() }) }
     }

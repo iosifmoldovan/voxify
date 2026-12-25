@@ -48,6 +48,7 @@ import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
 import ro.voxify.app.data.Slept
 import ro.voxify.app.data.Source
+import ro.voxify.app.tr
 import ro.voxify.app.voice.Narrator
 import ro.voxify.app.voice.NoVoiceException
 import ro.voxify.core.Chunk
@@ -161,7 +162,7 @@ class BookPlayer(
             }
             override fun onPlayerError(error: PlaybackException) {
                 val cause = generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is NoVoiceException }
-                failure = cause?.message ?: "Nu am putut pregăti acest pasaj. Apasă play ca să încerci din nou."
+                failure = cause?.message ?: tr("Nu am putut pregăti acest pasaj. Apasă play ca să încerci din nou.", "This passage couldn't be prepared. Press play to try again.")
                 // Both, or the next skip would make sound while Android still shows a paused book.
                 wantsToPlay = false
                 player.playWhenReady = false

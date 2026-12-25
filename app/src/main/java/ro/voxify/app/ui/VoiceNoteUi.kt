@@ -48,6 +48,7 @@ import ro.voxify.app.data.Note
 import ro.voxify.app.data.NoteKind
 import ro.voxify.app.data.VoiceNotes
 import ro.voxify.app.player.NowPlaying
+import ro.voxify.app.tr
 
 /** Says a thought while listening: the book waits, the note keeps its place, and the book goes on. */
 @Composable
@@ -58,8 +59,8 @@ fun VoiceNoteTool(now: NowPlaying, tool: @Composable (label: String, onClick: ()
     /** What was being read when the button was touched, and whether the book was playing. */
     var at by remember { mutableStateOf<Pair<NowPlaying, Boolean>?>(null) }
     fun start() { at = now to now.playing; if (now.playing) app.player.pause() }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) start() else message("Pentru notițe vocale, permite microfonul în setările telefonului.") }
-    tool("Notiță") { if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start() else ask.launch(Manifest.permission.RECORD_AUDIO) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) start() else message(tr("Pentru notițe vocale, permite microfonul în setările telefonului.", "For spoken notes, allow the microphone in your phone's settings.")) }
+    tool(tr("Notiță", "Note")) { if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start() else ask.launch(Manifest.permission.RECORD_AUDIO) }
     at?.let { (place, played) ->
         Recording(onDone = { name ->
             at = null
@@ -67,12 +68,12 @@ fun VoiceNoteTool(now: NowPlaying, tool: @Composable (label: String, onClick: ()
             app.scope.launch {
                 val note = Note(
                     bookId = place.bookId, kind = NoteKind.NOTE, chapter = place.chapter, block = place.segment.block, start = place.segment.start, endBlock = place.segment.block, end = place.segment.end,
-                    quote = place.sentence.ifBlank { "${place.chapterTitle}, la ${clock(place.elapsedMs)}" }, createdAt = System.currentTimeMillis(), audio = name,
+                    quote = place.sentence.ifBlank { tr("${place.chapterTitle}, la ${clock(place.elapsedMs)}", "${place.chapterTitle}, at ${clock(place.elapsedMs)}") }, createdAt = System.currentTimeMillis(), audio = name,
                 )
-                message("Notița vocală este salvată.")
-                if (!app.library.addSpoken(note)) message("Înregistrarea este salvată, dar telefonul nu a putut scrie textul ei.")
+                message(tr("Notița vocală este salvată.", "The spoken note is saved."))
+                if (!app.library.addSpoken(note)) message(tr("Înregistrarea este salvată, dar telefonul nu a putut scrie textul ei.", "The recording is saved, but the phone couldn't write down its text."))
             }
-        }, onFailed = { at = null; if (played) app.player.play(); message("Microfonul nu poate fi folosit acum.") }, onCancel = { at = null; if (played) app.player.play() })
+        }, onFailed = { at = null; if (played) app.player.play(); message(tr("Microfonul nu poate fi folosit acum.", "The microphone can't be used right now.")) }, onCancel = { at = null; if (played) app.player.play() })
     }
 }
 
@@ -97,18 +98,18 @@ private fun Recording(onDone: (String) -> Unit, onFailed: () -> Unit, onCancel: 
         onDispose { stop.set(true); view.keepScreenOn = false }
     }
     AlertDialog(
-        onDismissRequest = {}, title = { Text("Spune notița") },
+        onDismissRequest = {}, title = { Text(tr("Spune notița", "Say your note")) },
         text = {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(120.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.size((64 + 56 * level).dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiaryContainer))
                     Icon(Icons.Rounded.Mic, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
                 }
-                Text(clock(seconds * 1000L) + if (seconds > VoiceNotes.MOST_SECONDS - 30) " din ${clock(VoiceNotes.MOST_SECONDS * 1000L)}" else "", style = MaterialTheme.typography.titleMedium)
-                Text("Textul este scris de serviciul de vorbire al telefonului. Dacă acesta nu știe româna fără internet, înregistrarea este trimisă la el, de obicei la Google.", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(clock(seconds * 1000L) + if (seconds > VoiceNotes.MOST_SECONDS - 30) tr(" din ${clock(VoiceNotes.MOST_SECONDS * 1000L)}", " of ${clock(VoiceNotes.MOST_SECONDS * 1000L)}") else "", style = MaterialTheme.typography.titleMedium)
+                Text(tr("Textul este scris de serviciul de vorbire al telefonului. Dacă acesta nu știe româna fără internet, înregistrarea este trimisă la el, de obicei la Google.", "Speak in English, the language of the app. The text is written by the phone's speech service. If it can't do that offline, the recording is sent to it, usually to Google."), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton({ stop.set(true) }) { Text("Gata") } }, dismissButton = { TextButton({ job?.cancel(); onCancel() }) { Text("Renunță") } },
+        confirmButton = { TextButton({ stop.set(true) }) { Text(tr("Gata", "Done")) } }, dismissButton = { TextButton({ job?.cancel(); onCancel() }) { Text(tr("Renunță", "Cancel")) } },
     )
 }
 
@@ -126,14 +127,14 @@ fun SpokenNote(note: Note) {
             else {
                 if (app.player.now.value?.playing == true) app.player.pause()
                 player = runCatching { MediaPlayer().apply { setDataSource(app.library.voice.file(note.audio).path); setOnCompletionListener { quiet() }; prepare(); start() } }.getOrNull()
-                if (player == null) message("Înregistrarea nu mai este pe telefon.")
+                if (player == null) message(tr("Înregistrarea nu mai este pe telefon.", "The recording is no longer on this phone."))
             }
-        }) { Icon(if (player != null) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null); Text(if (player != null) "Oprește" else "Ascultă notița", Modifier.padding(start = 6.dp)) }
+        }) { Icon(if (player != null) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null); Text(if (player != null) tr("Oprește", "Stop") else tr("Ascultă notița", "Play the note"), Modifier.padding(start = 6.dp)) }
         if (note.text.isBlank()) TextButton({
             app.scope.launch {
                 val words = app.library.voice.words(note.audio)
-                if (words == null) message("Telefonul nu a putut scrie textul. Verifică internetul și încearcă din nou.") else app.db.notes().fill(note.id, words.replaceFirstChar { it.uppercase() }, System.currentTimeMillis())
+                if (words == null) message(tr("Telefonul nu a putut scrie textul. Verifică internetul și încearcă din nou.", "The phone couldn't write down the text. Check your internet connection and try again.")) else app.db.notes().fill(note.id, words.replaceFirstChar { it.uppercase() }, System.currentTimeMillis())
             }
-        }) { Text("Scrie textul") }
+        }) { Text(tr("Scrie textul", "Write the text")) }
     }
 }

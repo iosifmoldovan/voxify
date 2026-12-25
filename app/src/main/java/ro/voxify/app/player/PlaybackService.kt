@@ -17,6 +17,8 @@ import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import ro.voxify.app.MainActivity
 import ro.voxify.app.app
+import ro.voxify.app.Texts
+import ro.voxify.app.tr
 
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
@@ -36,7 +38,10 @@ class PlaybackService : MediaSessionService() {
                     }
             })
             .build()
-        labels = app.scope.launch { app.settings.flow.map { it.skipSeconds }.distinctUntilChanged().collect { session?.setMediaButtonPreferences(skips(it)) } }
+        labels = app.scope.launch { app.settings.flow.map { it.skipSeconds to it.language }.distinctUntilChanged().collect { (seconds, language) ->
+            Texts.use(language)
+            session?.setMediaButtonPreferences(skips(seconds))
+        } }
     }
 
     private fun skips(seconds: Int): List<CommandButton> {
@@ -46,8 +51,8 @@ class PlaybackService : MediaSessionService() {
             else -> CommandButton.ICON_SKIP_BACK_15 to CommandButton.ICON_SKIP_FORWARD_15
         }
         return listOf(
-            CommandButton.Builder(back).setDisplayName("Înapoi $seconds secunde").setPlayerCommand(Player.COMMAND_SEEK_BACK).build(),
-            CommandButton.Builder(forward).setDisplayName("Înainte $seconds secunde").setPlayerCommand(Player.COMMAND_SEEK_FORWARD).build(),
+            CommandButton.Builder(back).setDisplayName(tr("Înapoi $seconds secunde", "Back $seconds seconds")).setPlayerCommand(Player.COMMAND_SEEK_BACK).build(),
+            CommandButton.Builder(forward).setDisplayName(tr("Înainte $seconds secunde", "Forward $seconds seconds")).setPlayerCommand(Player.COMMAND_SEEK_FORWARD).build(),
         )
     }
 

@@ -8,7 +8,11 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
     // Runs the tests of the core on the build server, without a Mac.
-    linuxX64()
+    linuxX64 {
+        // Patterns run many times faster in a finished build, which is what people get.
+        binaries.test(listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE))
+        testRuns["test"].setExecutionSourceFrom(binaries.getTest("RELEASE"))
+    }
     compilerOptions { freeCompilerArgs.addAll("-Xallow-kotlin-package", "-Xexpect-actual-classes") }
     sourceSets {
         commonMain {
@@ -32,4 +36,4 @@ kotlin {
     }
 }
 
-tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach { testLogging { events("started", "passed", "failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach { testLogging { events("started", "passed", "failed", "standard_out"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }

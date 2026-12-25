@@ -15,6 +15,14 @@ val own = listOf(
     "player/PlayButtonReceiver", "player/PlaybackService", "ui/InkPainter", "ui/WordSheet", "voice/PhoneVoice", "work/Downloads", "work/Reminder", "work/TextScan",
 ).map { "ro/voxify/app/$it.kt" }
 
+/** The files that are used as they are. They are copied, because the maker of the database reads whole folders. */
+val shared = tasks.register<Sync>("sharedSources") {
+    from("../../app/src/main/java") { exclude(own) }
+    into(layout.buildDirectory.dir("shared"))
+}
+
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 kotlin {
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
@@ -27,8 +35,7 @@ kotlin {
     sourceSets {
         all { languageSettings { optIn("kotlinx.cinterop.ExperimentalForeignApi"); optIn("kotlinx.cinterop.BetaInteropApi"); optIn("kotlin.experimental.ExperimentalObjCName") } }
         iosMain {
-            kotlin.srcDir("../../app/src/main/java")
-            kotlin.exclude(own)
+            kotlin.srcDir(shared)
             dependencies {
                 implementation(project(":apple:core"))
                 implementation(libs.cmp.runtime)

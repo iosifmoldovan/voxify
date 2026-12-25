@@ -1,4 +1,4 @@
-# Tihnă
+# Voxify
 
 A personal library for Android: add your own books, read them, or have them read to you like an audiobook. Reading and listening share one position, so you can stop reading at home and continue listening in the car.
 
@@ -11,6 +11,7 @@ The interface is in Romanian. Books can be in Romanian or English.
 - **Listening**: natural Google voice (Chirp 3 HD) or the phone's own voice, chapters, speed, 15-second skips, sleep timer, lock screen and headset controls. Chapters can be recorded in advance for use without internet.
 - **Reading**: fonts, sizes and paper colours, plus the original pages of a PDF.
 - **Notes**: highlights, notes and bookmarks, also while listening, with export.
+- **Backup**: notes, progress and plans saved to a file and brought back, matched to books by the content of their file.
 - **Reading plan**: by finish date or minutes per day, with a daily reminder.
 
 Books protected by DRM and Kindle files cannot be opened. Scanned PDFs can be looked at but not listened to.
@@ -25,11 +26,11 @@ sdk.dir=/path/to/Android/Sdk
 
 ```bash
 ./gradlew :app:installDebug                    # install on a connected phone or emulator
-./gradlew :core:test :app:testDebugUnitTest    # tests
+./gradlew :core:test :app:testDebugUnitTest    # tests, also run on GitHub for every push
 ./gradlew :app:assembleRelease                 # app/build/outputs/apk/release/app-release.apk
 ```
 
-The release build is signed with the key described in `signing.properties` (or the file named by the `TIHNA_SIGNING` environment variable) and falls back to the debug key:
+The release build is signed with the key described in `signing.properties` (or the file named by the `VOXIFY_SIGNING` environment variable) . Without it the file is `app-release-unsigned.apk`, which phones refuse to install:
 
 ```properties
 storeFile=/path/to/key.jks

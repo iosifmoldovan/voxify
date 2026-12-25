@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "tihna"
+rootProject.name = "voxify"
 include(":core", ":app")

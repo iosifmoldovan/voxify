@@ -2,6 +2,7 @@
 build/
 .kotlin/
 local.properties
+signing.properties
 *.apk
 *.jks
 *.keystore

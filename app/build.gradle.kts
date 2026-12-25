@@ -9,16 +9,16 @@ plugins {
 
 // Kept outside the repository. Updates install over the old app only when signed with the same key.
 val signing = Properties().apply {
-    val file = rootProject.file(System.getenv("TIHNA_SIGNING") ?: "signing.properties")
+    val file = rootProject.file(System.getenv("VOXIFY_SIGNING") ?: "signing.properties")
     if (file.exists()) file.inputStream().use(::load)
 }
 
 android {
-    namespace = "ro.tihna.app"
+    namespace = "ro.voxify.app"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
-        applicationId = "ro.tihna.app"
+        applicationId = "ro.voxify.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
@@ -37,7 +37,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Without the key the file stays unsigned: one signed with the debug key could never be updated.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
     compileOptions {

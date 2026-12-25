@@ -1,0 +1,167 @@
+package ro.voxify.app.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import java.security.KeyStore
+import java.time.YearMonth
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+enum class Appearance { SYSTEM, LIGHT, DARK }
+enum class Paper { AUTO, WHITE, SEPIA, NIGHT }
+enum class ReaderFont { LITERATA, ATKINSON, SYSTEM }
+
+data class Settings(
+    val naturalVoice: Boolean = true,
+    val hasGoogleKey: Boolean = false,
+    val voice: String = "Charon",
+    val monthlyLimit: Long = 950_000,
+    val usedThisMonth: Long = 0,
+    val speed: Float = 1f,
+    /** Next and previous on a headset or in the car: 15 seconds, or a whole chapter. */
+    val headsetSkipsChapter: Boolean = false,
+    val appearance: Appearance = Appearance.SYSTEM,
+    val paper: Paper = Paper.AUTO,
+    val font: ReaderFont = ReaderFont.LITERATA,
+    val textSize: Int = 19,
+    val lineSpacing: Float = 1.55f,
+    /** Minutes after midnight. */
+    val reminderAt: Int? = null,
+)
+
+private val Context.store by preferencesDataStore("settings")
+
+interface Vault {
+    fun seal(text: String): String
+    fun open(sealed: String): String?
+}
+
+class SettingsStore(private val context: Context, private val vault: Vault = KeyVault) {
+    private object K {
+        val natural = booleanPreferencesKey("natural")
+        val key = stringPreferencesKey("google_key")
+        val voice = stringPreferencesKey("voice")
+        val limit = longPreferencesKey("limit")
+        val month = stringPreferencesKey("usage_month")
+        val used = longPreferencesKey("usage_chars")
+        val speed = floatPreferencesKey("speed")
+        val headset = booleanPreferencesKey("headset_chapter")
+        val appearance = stringPreferencesKey("appearance")
+        val paper = stringPreferencesKey("paper")
+        val font = stringPreferencesKey("font")
+        val size = intPreferencesKey("size")
+        val spacing = floatPreferencesKey("spacing")
+        val reminder = intPreferencesKey("reminder")
+    }
+
+    val flow: Flow<Settings> = context.store.data.map(::read)
+    suspend fun now(): Settings = flow.first()
+
+    private fun month() = YearMonth.now().toString()
+
+    private fun read(p: Preferences): Settings {
+        val d = Settings()
+        return Settings(
+            naturalVoice = p[K.natural] ?: d.naturalVoice,
+            hasGoogleKey = !p[K.key].isNullOrEmpty(),
+            voice = p[K.voice] ?: d.voice,
+            monthlyLimit = p[K.limit] ?: d.monthlyLimit,
+            usedThisMonth = if (p[K.month] == month()) p[K.used] ?: 0 else 0,
+            speed = p[K.speed] ?: d.speed,
+            headsetSkipsChapter = p[K.headset] ?: d.headsetSkipsChapter,
+            appearance = p[K.appearance]?.let(Appearance::valueOf) ?: d.appearance,
+            paper = p[K.paper]?.let(Paper::valueOf) ?: d.paper,
+            font = p[K.font]?.let(ReaderFont::valueOf) ?: d.font,
+            textSize = p[K.size] ?: d.textSize,
+            lineSpacing = p[K.spacing] ?: d.lineSpacing,
+            reminderAt = p[K.reminder],
+        )
+    }
+
+    suspend fun update(change: (Settings) -> Settings) {
+        context.store.edit { p ->
+            val s = change(read(p))
+            p[K.natural] = s.naturalVoice
+            p[K.voice] = s.voice
+            p[K.limit] = s.monthlyLimit
+            p[K.speed] = s.speed
+            p[K.headset] = s.headsetSkipsChapter
+            p[K.appearance] = s.appearance.name
+            p[K.paper] = s.paper.name
+            p[K.font] = s.font.name
+            p[K.size] = s.textSize
+            p[K.spacing] = s.lineSpacing
+            if (s.reminderAt == null) p.remove(K.reminder) else p[K.reminder] = s.reminderAt
+        }
+    }
+
+    /** Counts [chars] before they are sent, so that requests in parallel cannot pass the monthly limit. False when they do not fit. */
+    suspend fun reserve(chars: Int): Boolean {
+        var fits = false
+        context.store.edit { p ->
+            val s = read(p)
+            fits = s.usedThisMonth + chars <= s.monthlyLimit
+            if (fits) { p[K.month] = month(); p[K.used] = s.usedThisMonth + chars }
+        }
+        return fits
+    }
+
+    /** Gives back a reservation that Google did not charge for. */
+    suspend fun refund(chars: Int) {
+        context.store.edit { p -> p[K.used] = (read(p).usedThisMonth - chars).coerceAtLeast(0) }
+    }
+
+    suspend fun setGoogleKey(value: String?) {
+        context.store.edit { p ->
+            if (value.isNullOrBlank()) p.remove(K.key) else p[K.key] = vault.seal(value.trim())
+        }
+    }
+
+    suspend fun googleKey(): String? = context.store.data.first()[K.key]?.let(vault::open)
+}
+
+/** Keeps the API key readable only by this app on this phone. */
+object KeyVault : Vault {
+    private const val ALIAS = "voxify-google-key"
+    private const val MODE = "AES/GCM/NoPadding"
+
+    private fun secret(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build(),
+            )
+            generateKey()
+        }
+    }
+
+    override fun seal(text: String): String {
+        val cipher = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, secret()) }
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(text.toByteArray()), Base64.NO_WRAP)
+    }
+
+    override fun open(sealed: String): String? = try {
+        val data = Base64.decode(sealed, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(MODE).apply { init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, data, 0, 12)) }
+        String(cipher.doFinal(data, 12, data.size - 12))
+    } catch (_: Exception) {
+        null
+    }
+}

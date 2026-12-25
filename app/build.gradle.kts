@@ -21,8 +21,10 @@ android {
         applicationId = "ro.voxify.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        // Android installs an update only when this number is higher; GitHub counts its builds.
+        val build = System.getenv("VOXIFY_BUILD")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "1.0.$build"
     }
     signingConfigs {
         if (signing.containsKey("storeFile")) create("release") {

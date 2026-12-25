@@ -41,6 +41,14 @@ keyPassword=...
 
 Keep this key outside the repository and do not lose it: Android only installs an update over the existing app when both are signed with the same key.
 
+## Publish
+
+Every push to `main` that passes the tests is signed and published as a [release](https://github.com/iosifmoldovan/voxify/releases/latest), always downloadable from `releases/latest/download/voxify.apk`. This needs the signing key once:
+
+```bash
+./scripts/create-signing-key.sh    # makes the key in ~/voxify-signing and stores it in the GitHub secrets
+```
+
 ## The natural voice
 
 The app works at once with the phone's voice. For the natural voice, create a Google Cloud API key with the Text-to-Speech API enabled and enter it in Settings. The key is encrypted on the phone and is not included in backups.

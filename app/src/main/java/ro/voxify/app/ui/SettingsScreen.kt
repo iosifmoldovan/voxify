@@ -69,6 +69,7 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
     val links = LocalUriHandler.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val key = rememberTextFieldState()
+    val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty() }
     var guide by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     val sound = remember { MediaPlayer() }
@@ -189,8 +190,15 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Appearance.SYSTEM to "Ca telefonul", Appearance.LIGHT to "Luminos", Appearance.DARK to "Întunecat").forEach { (a, label) -> FilterChip(settings.appearance == a, { set { it.copy(appearance = a) } }, { Text(label) }) }
         }
+
+        SectionTitle("Versiune")
+        Text("Voxify $version. Versiunea nouă se instalează peste aceasta, iar cărțile și notițele rămân.", color = muted)
+        OutlinedButton({ links.openUri(LATEST) }, Modifier.padding(top = 8.dp)) { Text("Descarcă ultima versiune") }
     }
 }
+
+/** Always the newest signed version; the repository is private, so the browser must be signed in to GitHub. */
+private const val LATEST = "https://github.com/iosifmoldovan/voxify/releases/latest/download/voxify.apk"
 
 @Composable
 private fun SpellingDialog(onClose: () -> Unit, onSave: (String, String) -> Unit) {

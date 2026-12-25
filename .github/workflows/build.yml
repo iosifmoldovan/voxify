@@ -30,6 +30,11 @@ jobs:
         with:
           name: test-reports
           path: "*/build/reports/tests/"
+      # For trying a build before there is a signing key. Each has a new debug key, so it does not install over another.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voxify-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
 
   # The version people install. Without the signing key it is only built, to know that it can be.
   release:

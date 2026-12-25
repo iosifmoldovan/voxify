@@ -98,7 +98,7 @@ fun PlanScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
     }
 
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
-        item { Text("Planul de citit", style = MaterialTheme.typography.headlineLarge); Spacer(Modifier.height(18.dp)) }
+        item { ScreenTitle("Planul de citit"); Spacer(Modifier.height(14.dp)) }
         if (books.isEmpty()) item { EmptyState(Icons.AutoMirrored.Rounded.EventNote, "Întâi o carte", "După ce adaugi o carte în bibliotecă, îi poți pune aici un termen sau un timp pe zi.") }
         items(planned, key = { it.id }) { book ->
             val done = days.filter { it.bookId == book.id && it.day == today.toEpochDay() }.sumOf { it.total }
@@ -176,7 +176,7 @@ private fun TodayCard(book: Book, done: Long, today: LocalDate, onEdit: () -> Un
             if (plan.isDone) Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp))
                 Text("Gata pe azi", style = MaterialTheme.typography.titleSmall)
-            } else Text(todayText(plan), style = MaterialTheme.typography.titleSmall)
+            } else Text(todayText(plan, book.isAudio), style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(8.dp))
             ProgressLine(plan.fraction, height = 8.dp)
             ReadListenButtons(book, onRead, onListen, Modifier.padding(top = 14.dp))
@@ -250,7 +250,7 @@ fun GoalDialog(book: Book, onClose: () -> Unit) {
                     StepSlider("Minute pe zi", minutes, 5f..120f, 22) { minutes = it }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(previewText(goal, plan), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(previewText(goal, plan, book.isAudio), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = { TextButton({ if (byDate) save(deadline, null) else save(null, minutes.toInt()) }) { Text("Salvează") } },

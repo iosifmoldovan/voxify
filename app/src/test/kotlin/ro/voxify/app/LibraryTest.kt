@@ -238,6 +238,28 @@ class LibraryTest {
         assertTrue("Spărgin" in world.run { library.open(book.id)!! }.chunks(0)[0].spoken)
     }
 
+    @Test fun `favorites, speed and collections come back with a backup`() {
+        val file = world.text("i.txt", "Prima propoziție a cărții este aceasta.")
+        val book = world.book(file)
+        world.run {
+            world.library.setFavorite(book.id, true)
+            world.library.setSpeed(book.id, 1.25f)
+            world.library.setInCollection(world.library.collection("Teologie"), book.id, true)
+        }
+        assertEquals(world.run { world.library.collection(" teologie ") }, world.run { world.library.collections.first() }.single().id)
+        val copy = world.run { world.library.backup() }
+        val other = World()
+        val again = other.book(file)
+        repeat(2) { other.run { other.library.restore(copy) } }
+        val restored = other.run { other.db.books().get(again.id)!! }
+        assertTrue(restored.favorite)
+        assertEquals(1.25f, restored.speed)
+        assertEquals("Teologie", other.run { other.library.collections.first() }.single().name)
+        assertEquals(again.id, other.run { other.library.collectionBooks.first() }.single().bookId)
+        other.run { other.library.delete(again) }
+        assertTrue(other.run { other.library.collectionBooks.first() }.isEmpty())
+    }
+
     @Test fun `folders left by an interrupted import are removed at the next start`() {
         val book = world.book(world.text("e.txt", "O carte care rămâne în bibliotecă și după repornire."))
         val leftover = world.library.dir("intrerupta").apply { mkdirs() }

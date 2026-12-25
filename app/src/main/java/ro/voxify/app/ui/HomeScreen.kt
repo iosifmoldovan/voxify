@@ -1,0 +1,122 @@
+package ro.voxify.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavHostController
+import java.time.LocalDate
+import java.time.LocalTime
+import kotlinx.coroutines.launch
+import ro.voxify.app.app
+import ro.voxify.app.data.Book
+import ro.voxify.app.data.DayLog
+import ro.voxify.app.data.Settings
+import ro.voxify.core.ReadingPlan
+
+/** Where one goes on: the book in hand, what is planned for today, and a few shelves to choose from. */
+@Composable
+fun HomeScreen(nav: NavHostController, settings: Settings, padding: PaddingValues) {
+    val app = LocalContext.current.app
+    val all = app.library.books.collectAsStateWithLifecycle(null).value ?: return
+    val days by app.library.days.collectAsStateWithLifecycle(emptyList())
+    val import by app.library.import.collectAsStateWithLifecycle()
+    val collections by app.library.collections.collectAsStateWithLifecycle(emptyList())
+    val inCollections by app.library.collectionBooks.collectAsStateWithLifecycle(emptyList())
+    val add = addBooks()
+    val current = all.firstOrNull { it.isStarted && !it.isFinished }
+    val today = LocalDate.now()
+    fun open(book: Book) = nav.navigate("book/${book.id}")
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
+        item {
+            ScreenTitle(greeting(LocalTime.now().hour), Modifier.padding(start = 20.dp, end = 8.dp)) {
+                if (all.isNotEmpty()) FilledTonalIconButton(add) { Icon(Icons.Rounded.Add, "Adaugă cărți") }
+                IconButton({ nav.navigate("settings") { launchSingleTop = true } }) { Icon(Icons.Rounded.Settings, "Setări") }
+            }
+        }
+        import?.let { state -> item { Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) { ImportCard(state) } } }
+        if (all.isEmpty()) {
+            if (import == null) item { FirstBook(add) }
+            return@LazyColumn
+        }
+        if (current != null) item {
+            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) {
+                ContinueCard(current, { open(current) }, { nav.reader(current.id) }) { app.player.play(current); nav.navigate("player") { launchSingleTop = true } }
+            }
+        }
+        if (settings.naturalVoice && !settings.hasGoogleKey && all.any { it.hasText && !it.isAudio }) item {
+            VoiceCard({ nav.navigate("settings") { launchSingleTop = true } }) { app.scope.launch { app.settings.update { it.copy(naturalVoice = false) } } }
+        }
+        val planned = all.filter { it.goal != null && !it.isFinished }
+        if (planned.isNotEmpty()) item { TodayStrip(planned, days, today) { nav.navigate("plan") { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } } }
+
+        val reading = all.filter { it.isStarted && !it.isFinished && it.id != current?.id }
+        if (reading.isNotEmpty()) item { BookRow("Continuă și cu", reading.take(12), ::open) }
+        val fresh = all.filter { !it.isStarted && !it.isFinished }.sortedByDescending { it.addedAt }
+        if (fresh.isNotEmpty()) item { BookRow(if (current == null) "Alege prima carte" else "Adăugate recent", fresh.take(12), ::open) }
+        val favorites = all.filter { it.favorite }
+        if (favorites.isNotEmpty()) item { BookRow("Favorite", favorites.take(12), ::open) }
+        collections.forEach { c ->
+            val inside = inCollections.filter { it.collectionId == c.id }.map { it.bookId }.toSet()
+            val books = all.filter { it.id in inside }
+            if (books.isNotEmpty()) item(key = "c${c.id}") { BookRow(c.name, books.take(12), ::open) }
+        }
+    }
+}
+
+fun greeting(hour: Int): String = when (hour) {
+    in 5..10 -> "Bună dimineața"
+    in 11..17 -> "Bună ziua"
+    else -> "Bună seara"
+}
+
+@Composable
+private fun VoiceCard(onSettings: () -> Unit, onPhone: () -> Unit) = Card(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
+    Text("Vrei o voce ca de audiobook?", style = MaterialTheme.typography.titleMedium)
+    Text("Pune o singură dată cheia Google și cărțile tale sunt citite de o voce naturală. Până atunci citește vocea telefonului.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(onSettings) { Text("Pune cheia") }
+        TextButton(onPhone) { Text("Nu, mulțumesc") }
+    }
+}
+
+@Composable
+private fun TodayStrip(planned: List<Book>, days: List<DayLog>, today: LocalDate, onOpen: () -> Unit) {
+    val plans = planned.map { b -> ReadingPlan.today(b.goal!!, b.totalChars, b.doneChars, days.filter { it.bookId == b.id && it.day == today.toEpochDay() }.sumOf { it.total }, today) }
+    val target = plans.sumOf { it.targetChars }
+    val done = plans.sumOf { minOf(it.doneChars, it.targetChars) }
+    Surface(onOpen, Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (done >= target) "Planul de azi e gata" else "Azi: ${minutesOf(done)} din ${count(minutesOf(target), "minut", "minute")}", style = MaterialTheme.typography.titleSmall)
+                ProgressLine(if (target <= 0) 1f else done.toFloat() / target, height = 7.dp)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Deschide planul", Modifier.padding(start = 8.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

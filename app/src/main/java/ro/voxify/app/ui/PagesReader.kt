@@ -84,6 +84,7 @@ import ro.voxify.app.data.Book
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.PdfExtractor
 import ro.voxify.app.data.PrintedPages
+import ro.voxify.app.data.Settings
 import ro.voxify.core.Found
 import ro.voxify.core.PageBox
 import ro.voxify.core.PageMatch
@@ -99,7 +100,7 @@ private class PageCache(private val file: File) {
 
 /** The PDF exactly as printed, with the sentence being spoken marked on it. */
 @Composable
-fun PagesReader(book: Book, open: OpenBook, place: Place, nav: NavHostController, onText: (() -> Unit)?) {
+fun PagesReader(book: Book, open: OpenBook, place: Place, nav: NavHostController, settings: Settings, onText: (() -> Unit)?) {
     val app = LocalContext.current.app
     val file = remember { app.library.source(book) }
     val cache = remember { PageCache(file) }
@@ -109,12 +110,12 @@ fun PagesReader(book: Book, open: OpenBook, place: Place, nav: NavHostController
         0 -> ReaderWait(nav, "Paginile nu pot fi deschise.") {
             onText?.let { TextButton(it) { Text("Vezi ca text") } }
         }
-        else -> PagesBody(book, open, place, nav, onText, cache, pages)
+        else -> PagesBody(book, open, place, nav, settings, onText, cache, pages)
     }
 }
 
 @Composable
-private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostController, onText: (() -> Unit)?, cache: PageCache, count: Int) {
+private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostController, settings: Settings, onText: (() -> Unit)?, cache: PageCache, count: Int) {
     val app = LocalContext.current.app
     val lightApp = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val start = pageOf(open.content, book.hasText, place.position).coerceIn(0, count - 1)
@@ -258,7 +259,7 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
             if (voiceActive && !follow) Button(
                 { follow = true }, Modifier.padding(bottom = 10.dp), colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary),
             ) { Text("Revino la voce") }
-            if (voice != null) ReaderPlayer(book.id, { nav.navigate("player") { launchSingleTop = true } }) { save(); follow = true; app.player.toggle() }
+            if (voice != null) ReaderPlayer(book.id, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }) { save(); follow = true; app.player.toggle() }
             else ListenButton {
                 follow = true
                 val here = place.position

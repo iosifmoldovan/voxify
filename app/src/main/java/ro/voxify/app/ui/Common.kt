@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -24,15 +25,19 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
@@ -46,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -71,17 +77,50 @@ val LocalMessage = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 private val coverTones = listOf(0xFF1C5A47, 0xFF7A3B2E, 0xFF2F4B73, 0xFF6A4C8C, 0xFF8A5B00, 0xFF37474F, 0xFF7B2F4F).map { Color(it) }
 
+/** The colour of a book without a cover, and of the light around the player. */
+fun toneOf(book: Book): Color = coverTones[(book.title.hashCode() % coverTones.size).absoluteValue]
+
+/** Lets a row of covers run to the edges of the screen inside a list that has margins. */
+fun Modifier.bleed(margin: Dp) = layout { measurable, constraints ->
+    val extra = margin.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + 2 * extra, maxWidth = constraints.maxWidth + 2 * extra))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+}
+
+/** The big title of a tab, with its few actions on the right. */
 @Composable
-fun Cover(book: Book, width: Dp, modifier: Modifier = Modifier) {
+fun ScreenTitle(title: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) =
+    Row(modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+        actions()
+    }
+
+/** A group of settings or links that belong together. */
+@Composable
+fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+
+/** With [status] the cover also tells how far the book is and whether it is a recording. */
+@Composable
+fun Cover(book: Book, width: Dp, modifier: Modifier = Modifier, status: Boolean = false) {
     val file = LocalContext.current.app.library.cover(book)
     val shape = RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 8.dp, bottomEnd = 8.dp)
-    Box(modifier.width(width).aspectRatio(0.68f).clip(shape).background(coverTones[(book.title.hashCode() % coverTones.size).absoluteValue])) {
+    Box(modifier.width(width).aspectRatio(0.68f).clip(shape).background(toneOf(book))) {
         if (file != null) AsyncImage(file, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         else {
             Box(Modifier.fillMaxHeight().width(width * 0.06f).background(Color.Black.copy(alpha = 0.18f)))
             Column(Modifier.fillMaxSize().padding(start = width * 0.14f, end = width * 0.09f, top = width * 0.14f, bottom = width * 0.1f), verticalArrangement = Arrangement.SpaceBetween) {
                 Text(book.title, color = Color.White, fontFamily = Literata, fontWeight = FontWeight.SemiBold, fontSize = (width.value * 0.115f).sp, lineHeight = (width.value * 0.145f).sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
                 Text(book.author, color = Color.White.copy(alpha = 0.8f), fontFamily = Figtree, fontSize = (width.value * 0.08f).coerceAtLeast(8f).sp, lineHeight = (width.value * 0.1f).coerceAtLeast(10f).sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (status) {
+            if (book.isAudio) Icon(Icons.Rounded.Headphones, "Audiobook", Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(5.dp).size(14.dp), tint = Color.White)
+            if (book.isFinished) Icon(Icons.Rounded.Check, "Terminată", Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(4.dp).size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
+            else if (book.doneChars > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = 0.55f))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(book.progress.coerceAtLeast(0.02f)).background(Color(0xFFF2BC4B)))
             }
         }
     }

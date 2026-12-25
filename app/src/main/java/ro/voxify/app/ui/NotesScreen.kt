@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -97,8 +98,7 @@ fun NotesScreen(nav: NavHostController, padding: PaddingValues) {
 
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Notițe", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+            ScreenTitle("Notițe") {
                 if (shown.isNotEmpty()) IconButton({
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Notițele mele").putExtra(Intent.EXTRA_TEXT, exportNotes(shown, books)), "Trimite notițele"))
                 }) { Icon(Icons.Rounded.IosShare, "Exportă notițele afișate") }
@@ -108,10 +108,10 @@ fun NotesScreen(nav: NavHostController, padding: PaddingValues) {
             item { EmptyState(Icons.Rounded.EditNote, "Încă nicio notiță", "În timp ce citești, ține apăsat pe o frază ca să o subliniezi sau să scrii ceva lângă ea. În timp ce asculți, apasă „Semn” și fraza se salvează aici.") }
             return@LazyColumn
         }
-        item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Caută în notițe") }, singleLine = true, shape = RoundedCornerShape(14.dp)) }
+        item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Caută în notițe") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, singleLine = true, shape = RoundedCornerShape(14.dp)) }
         val withNotes = books.filter { b -> notes.any { it.bookId == b.id } }
         if (withNotes.size > 1) item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(Modifier.bleed(20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
                 item { FilterChip(filter == null, { bookId = null }, { Text("Toate cărțile") }) }
                 items(withNotes, key = { it.id }) { b -> FilterChip(filter == b.id, { bookId = b.id }, { Text(b.title.take(28)) }) }
             }

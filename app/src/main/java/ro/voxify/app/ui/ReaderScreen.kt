@@ -87,6 +87,16 @@ import ro.voxify.core.Sentences
 fun ReaderScreen(id: String, at: Position?, nav: NavHostController, settings: Settings) {
     val books = LocalContext.current.app.library.books.collectAsStateWithLifecycle(null).value
     val book = books?.firstOrNull { it.id == id }
+    val app = LocalContext.current.app
+    if (book?.isAudio == true) {
+        // There is nothing to read in a recording, so a note or a chapter leads to its sound.
+        LaunchedEffect(Unit) {
+            if (at != null || !app.player.isLoaded(id)) app.player.play(book, at ?: book.position)
+            nav.popBackStack()
+            nav.navigate("player") { launchSingleTop = true }
+        }
+        return
+    }
     val opened = openedBook(id)
     val open = opened?.getOrNull()
     if (book == null || open == null) {
@@ -102,7 +112,7 @@ fun ReaderScreen(id: String, at: Position?, nav: NavHostController, settings: Se
             place.relocate(remember(open) { Relocation(shown[0].content, open.content) })
             shown[0] = open
         }
-        if (asPages) PagesReader(book, open, place, nav, onText = { asPages = false }.takeIf { book.hasText })
+        if (asPages) PagesReader(book, open, place, nav, settings, onText = { asPages = false }.takeIf { book.hasText })
         else TextReader(book, open, place, followed = at == null, nav, settings) { asPages = true }
     }
 }
@@ -263,7 +273,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
                         ),
                     )
                 }
-                voice != null -> ReaderPlayer(book.id, { nav.navigate("player") { launchSingleTop = true } }) { save(); app.player.toggle() }
+                voice != null -> ReaderPlayer(book.id, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }) { save(); app.player.toggle() }
                 else -> AnimatedVisibility(chrome, enter = slideInVertically { it }, exit = slideOutVertically { it }) { ListenButton { app.player.play(book, place.position) } }
             }
         }
@@ -299,9 +309,9 @@ private fun ChapterEnd(next: String?, colors: Page, onNext: () -> Unit) = Column
 }
 
 @Composable
-fun ReaderPlayer(bookId: String, onOpen: () -> Unit, onToggle: () -> Unit) {
+fun ReaderPlayer(bookId: String, skipSeconds: Int, onOpen: () -> Unit, onToggle: () -> Unit) {
     val now by LocalContext.current.app.player.now.collectAsStateWithLifecycle()
-    now?.takeIf { it.bookId == bookId }?.let { MiniPlayer(it, onOpen, onToggle, bottomInset = true) }
+    now?.takeIf { it.bookId == bookId }?.let { MiniPlayer(it, skipSeconds, onOpen, onToggle, bottomInset = true) }
 }
 
 @Composable

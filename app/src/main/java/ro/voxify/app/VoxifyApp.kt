@@ -31,6 +31,10 @@ class VoxifyApp : Application() {
         BookPlayer(this, library, narrator, scope, db.books()::get, db.books()::lastOpened).also { p ->
             scope.launch { settings.flow.collect { p.settings = it } }
             scope.launch { library.revision.drop(1).collect { p.reload() } }
+            scope.launch {
+                p.slept.value = settings.now().slept
+                p.slept.drop(1).collect { slept -> settings.update { it.copy(slept = slept) } }
+            }
         }
     }
 }

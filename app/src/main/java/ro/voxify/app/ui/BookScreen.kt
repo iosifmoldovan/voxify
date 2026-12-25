@@ -24,6 +24,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -113,15 +115,20 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
     var downloading by rememberSaveable { mutableStateOf(false) }
     var planning by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var sorting by rememberSaveable { mutableStateOf(false) }
     fun listen(at: Position = book.position) { app.player.play(book, at); nav.navigate("player") { launchSingleTop = true } }
 
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.bleed(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 BackButton(nav)
-                Column {
+                Row {
+                    IconButton({ scope.launch { app.library.setFavorite(id, !book.favorite) } }) {
+                        if (book.favorite) Icon(Icons.Rounded.Favorite, "Scoate de la favorite", tint = MaterialTheme.colorScheme.error) else Icon(Icons.Rounded.FavoriteBorder, "Adaugă la favorite")
+                    }
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "Mai multe") }
                     DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Pune în colecții") }, { menu = false; sorting = true })
                         DropdownMenuItem({ Text("Editează detaliile") }, { menu = false; editing = true })
                         DropdownMenuItem({ Text(if (book.isFinished) "Marchează ca necitită" else "Marchează ca terminată") }, { menu = false; scope.launch { app.library.setFinished(id, !book.isFinished) } })
                         DropdownMenuItem({ Text("Șterge cartea", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true })
@@ -135,7 +142,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
                     Text(book.title, style = MaterialTheme.typography.headlineSmall, maxLines = 5, overflow = TextOverflow.Ellipsis)
                     if (book.author.isNotBlank()) Text(book.author, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        listOfNotNull(book.format.name, count(pagesOf(book.totalChars), "pagină", "pagini"), if (book.hasText) duration(minutesOf(book.totalChars)) + " audio" else "scanată").joinToString(" · "),
+                        listOfNotNull(formatName(book), count(pagesOf(book.totalChars), "pagină", "pagini").takeIf { !book.isAudio }, if (book.hasText) duration(minutesOf(book.totalChars)) + (if (book.isAudio) "" else " audio") else "scanată").joinToString(" · "),
                         Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -151,7 +158,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 Column {
                     LinkRow(Icons.AutoMirrored.Rounded.EventNote, "Plan de citit", goalText(book.goal)) { planning = true }
-                    if (book.hasText) {
+                    if (book.hasText && !book.isAudio) {
                         if (book.picturePages > 0) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             ScanRow(id, book.picturePages)
@@ -164,7 +171,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
                         LinkRow(Icons.Rounded.RecordVoiceOver, "Ce sare vocea", "Verifică și corectează") { nav.navigate("skipped/$id") }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         LinkRow(Icons.Rounded.GraphicEq, "Compară vocile", "Pe un pasaj din această carte") { nav.navigate("voices?book=$id") { launchSingleTop = true } }
-                    } else {
+                    } else if (!book.hasText) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ScanRow(id, 0)
                     }
@@ -174,7 +181,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
         }
         if (book.hasText) itemsIndexed(open?.content?.chapters.orEmpty()) { i, chapter ->
             val here = i == book.chapter && book.isStarted
-            Row(Modifier.fillMaxWidth().clickable { nav.reader(id, Position(i)) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clickable { if (book.isAudio) listen(Position(i)) else nav.reader(id, Position(i)) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(chapter.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (here) FontWeight.Bold else null, color = if (here) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(12.dp))
                 Text(open!!.index.chapterLength(i).let { if (it == 0L) "sărit" else duration(minutesOf(it)) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -184,12 +191,13 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
     }
 
     if (searching && open != null) SearchSheet(open, { searching = false }) { searching = false; nav.reader(id, it.at) }
+    if (sorting) CollectionsDialog(id) { sorting = false }
     if (planning) GoalDialog(book) { planning = false }
     if (editing) EditDialog(book, { editing = false }) { t, a, l -> editing = false; scope.launch { app.library.describe(book, t, a, l) } }
     if (downloading && open != null) DownloadDialog(book, open, settings) { downloading = false }
     if (deleting) AlertDialog(
         { deleting = false }, title = { Text("Ștergi „${book.title}”?") },
-        text = { Text("Se șterg și notițele, și înregistrările audio ale acestei cărți. Fișierul original de pe telefon rămâne neatins.") },
+        text = { Text(if (book.isAudio) "Se șterg și notițele, și copia înregistrării din aplicație. Fișierul original de pe telefon rămâne neatins." else "Se șterg și notițele, și înregistrările audio ale acestei cărți. Fișierul original de pe telefon rămâne neatins.") },
         confirmButton = { TextButton({ deleting = false; app.downloads.cancel(id); TextScan.cancel(app, id); app.player.close(id); nav.popBackStack(); app.scope.launch { app.library.delete(book) } }) { Text("Șterge", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ deleting = false }) { Text("Renunță") } },
     )
@@ -296,8 +304,8 @@ private fun EditDialog(book: Book, onClose: () -> Unit, onSave: (String, String,
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Titlu") })
                 OutlinedTextField(author, { author = it }, label = { Text("Autor") })
-                Text("Limba în care se citește cu voce", style = MaterialTheme.typography.bodySmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!book.isAudio) Text("Limba în care se citește cu voce", style = MaterialTheme.typography.bodySmall)
+                if (!book.isAudio) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(lang == Lang.RO, { lang = Lang.RO }, { Text("Română") })
                     FilterChip(lang == Lang.EN, { lang = Lang.EN }, { Text("Engleză") })
                 }

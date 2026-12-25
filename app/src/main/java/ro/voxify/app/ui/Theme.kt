@@ -53,11 +53,12 @@ private val Dark = darkColorScheme(
     secondary = Color(0xFFB4C7BC), onSecondary = Color(0xFF20332A),
     secondaryContainer = Color(0xFF2A3B33), onSecondaryContainer = Color(0xFFD5E3DA),
     tertiary = Color(0xFFF2BC4B), onTertiary = Color(0xFF402B00),
-    tertiaryContainer = Color(0xFF5A4000), onTertiaryContainer = Color(0xFFFFE2A6),
+    tertiaryContainer = Color(0xFFF2BC4B), onTertiaryContainer = Color(0xFF2E1E00),
     background = Color(0xFF0F1613), onBackground = Color(0xFFDFE7E1),
     surface = Color(0xFF0F1613), onSurface = Color(0xFFDFE7E1),
     surfaceVariant = Color(0xFF2C3832), onSurfaceVariant = Color(0xFFAFBEB5),
-    surfaceContainerLowest = Color(0xFF0B110E), surfaceContainerLow = Color(0xFF17201B),
+    // Cards use the "lowest" surface: white on the light page, a little raised on the dark one.
+    surfaceContainerLowest = Color(0xFF18211C), surfaceContainerLow = Color(0xFF17201B),
     surfaceContainer = Color(0xFF1A241F), surfaceContainerHigh = Color(0xFF222D27), surfaceContainerHighest = Color(0xFF2B3731),
     outline = Color(0xFF84948A), outlineVariant = Color(0xFF3A4841), error = Color(0xFFFFB4A3),
 )

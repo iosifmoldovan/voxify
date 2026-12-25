@@ -35,9 +35,22 @@ data class BookContent(
     val author: String,
     val lang: Lang,
     val chapters: List<Chapter>,
+    /** For a recorded audiobook, the recording of each chapter. Such a chapter has one empty paragraph. */
+    val audio: List<AudioTrack>? = null,
 )
 
-/** A place in the book, shared by reading and listening. */
+/** A part of a recording; [endMs] is where the chapter ends in [file]. */
+@Serializable
+data class AudioTrack(val file: String, val startMs: Long, val endMs: Long) {
+    val durationMs get() = (endMs - startMs).coerceAtLeast(1)
+
+    companion object {
+        /** Recordings are measured in the characters that would take as long to read, so that plans treat all books alike. */
+        const val MS_PER_CHAR = 60_000 / ReadingPlan.CHARS_PER_MINUTE
+    }
+}
+
+/** A place in the book, shared by reading and listening. In a recording [offset] is the time in milliseconds. */
 @Serializable
 data class Position(val chapter: Int = 0, val block: Int = 0, val offset: Int = 0) : Comparable<Position> {
     override fun compareTo(other: Position): Int =
@@ -57,14 +70,17 @@ class BookIndex(private val content: BookContent) {
             chapterStarts[c] = sum
             LongArray(chapter.blocks.size) { b ->
                 val start = sum
-                sum += weight(chapter.blocks[b])
+                sum += weight(c, b)
                 start
             }
         }
         total = sum
     }
 
-    private fun weight(block: Block) = if (block.isSpoken) block.text.length else 0
+    private fun weight(c: Int, b: Int): Long {
+        content.audio?.let { return it[c].durationMs / AudioTrack.MS_PER_CHAR }
+        return content.chapters[c].blocks[b].let { if (it.isSpoken) it.text.length.toLong() else 0 }
+    }
 
     fun chapterLength(chapter: Int): Long =
         (chapterStarts.getOrNull(chapter + 1) ?: total) - chapterStarts[chapter]
@@ -74,8 +90,8 @@ class BookIndex(private val content: BookContent) {
         if (chapter !in blockStarts.indices) return if (chapter < 0) 0 else total
         val starts = blockStarts[chapter]
         if (position.block !in starts.indices) return chapterStarts.getOrNull(chapter + 1) ?: total
-        val block = content.chapters[chapter].blocks[position.block]
-        return starts[position.block] + position.offset.coerceIn(0, weight(block))
+        val offset = if (content.audio != null) position.offset / AudioTrack.MS_PER_CHAR else position.offset.toLong()
+        return starts[position.block] + offset.coerceIn(0, weight(chapter, position.block))
     }
 
     fun progress(position: Position): Float =

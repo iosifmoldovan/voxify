@@ -20,6 +20,8 @@ import androidx.media3.datasource.FileDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ClippingMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -44,6 +46,7 @@ import ro.voxify.app.data.Book
 import ro.voxify.app.data.Library
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
+import ro.voxify.app.data.Slept
 import ro.voxify.app.data.Source
 import ro.voxify.app.voice.Narrator
 import ro.voxify.app.voice.NoVoiceException
@@ -67,6 +70,9 @@ data class NowPlaying(
     val preparing: Boolean,
     val natural: Boolean,
     val error: String?,
+    val speed: Float,
+    /** A finished recording, without sentences to show. */
+    val recorded: Boolean,
 ) {
     val position get() = Position(chapter, segment.block, segment.start)
 }
@@ -115,14 +121,23 @@ class BookPlayer(
         set(value) {
             val voiceChanged = value.naturalVoice != field.naturalVoice || value.voice != field.voice || value.hasGoogleKey != field.hasGoogleKey
             field = value
-            if (player.playbackParameters.speed != value.speed) player.setPlaybackSpeed(value.speed)
+            applySpeed()
             // Recordings already queued belong to the old voice.
-            if (voiceChanged) loaded?.let { l -> currentPosition()?.let { show(l, it) } }
+            if (voiceChanged) loaded?.takeIf { it.open.content.audio == null }?.let { l -> currentPosition()?.let { show(l, it) } }
         }
 
     private val _now = MutableStateFlow<NowPlaying?>(null)
     val now: StateFlow<NowPlaying?> = _now
     val sleep = MutableStateFlow<SleepTimer?>(null)
+    /** Set when the timer has stopped the voice, until the listener has found the place again. */
+    val slept = MutableStateFlow<Slept?>(null)
+    private var sleepSetAt: Slept? = null
+    private var heardSince = 0
+
+    /** The speed of this book, or null when it follows the usual one. */
+    private var ownSpeed: Float? = null
+    private val speed get() = ownSpeed ?: settings.speed
+    val skipMs get() = settings.skipSeconds * 1000L
 
     private val sources = ProgressiveMediaSource.Factory(
         DataSource.Factory { ChunkSource() },
@@ -175,8 +190,33 @@ class BookPlayer(
             val open = library.open(book.id) ?: return@launch close()
             val atEnd = open.index.total > 0 && open.index.charsBefore(at) >= open.index.total
             val place = withContext(Dispatchers.Default) { (if (atEnd) null else open.placeFor(at)) ?: open.placeFor(Position()) }
+            ownSpeed = book.speed
             if (place == null) close() else show(Loaded(book, open), place)
         }
+    }
+
+    fun setSpeed(value: Float?) {
+        val l = loaded ?: return
+        ownSpeed = value
+        applySpeed()
+        refresh()
+        scope.launch { library.setSpeed(l.book.id, value) }
+    }
+
+    private fun applySpeed() { if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed) }
+
+    fun setSleep(timer: SleepTimer?) {
+        sleep.value = timer
+        slept.value = null
+        sleepSetAt = if (timer == null) null else loaded?.let { l -> currentPosition()?.let { Slept(l.book.id, it) } }
+        if (player.volume != 1f) player.volume = 1f
+    }
+
+    /** Whoever asks for more time is still awake, so the timer counts from here. */
+    fun moreSleep(minutes: Int) {
+        val now = SystemClock.elapsedRealtime()
+        val left = ((sleep.value as? SleepTimer.At)?.elapsedRealtime ?: now).coerceAtLeast(now)
+        setSleep(SleepTimer.At(left + minutes * 60_000L))
     }
 
     fun toggle() { if (isPlaying || (wantsToPlay && failure == null)) pause() else play() }
@@ -271,12 +311,21 @@ class BookPlayer(
         val spot = start()
         move {
             player.setMediaSources(
-                chunks.indices.map { i -> sources.createMediaSource(MediaItem.fromUri("voxify://${target.book.id}/$index/$i")) },
+                chunks.indices.map { i -> part(target, index, sources.createMediaSource(MediaItem.fromUri("voxify://${target.book.id}/$index/$i"))) },
                 spot.chunk, spot.ms,
             )
-            player.setPlaybackSpeed(settings.speed)
+            player.setPlaybackSpeed(speed)
         }
         scope.launch(Dispatchers.Default) { target.open.spoken(index + 1, 1); target.open.spoken(index - 1, -1) }
+    }
+
+    /** Several chapters may share one file; each plays only its own part. */
+    private fun part(target: Loaded, index: Int, source: MediaSource): MediaSource {
+        val all = target.open.content.audio ?: return source
+        val track = all[index]
+        val last = all.getOrNull(index + 1)?.file != track.file
+        if (last && track.startMs == 0L) return source
+        return ClippingMediaSource.Builder(source).setStartPositionMs(track.startMs).apply { if (!last) setEndPositionMs(track.endMs) }.build()
     }
 
     /** Recordings cost money, so a paused book only remembers its new place and makes them on play. */
@@ -301,6 +350,8 @@ class BookPlayer(
         val next = l.open.spoken(chapter + 1, 1)
         if (sleep.value == SleepTimer.EndOfChapter) {
             sleep.value = null
+            slept.value = sleepSetAt
+            heardSince = 0
             wantsToPlay = false
         }
         val end = if (next == null) Position(chapter, Int.MAX_VALUE) else chunks.last().segments.last().let { Position(chapter, it.block, it.end) }
@@ -312,7 +363,7 @@ class BookPlayer(
         }
     }
 
-    private fun lengthOf(chunk: Chunk): Long = loaded?.let { narrator.known(it.open, chunk, settings) }?.durationMs ?: chunk.estimatedMs()
+    private fun lengthOf(chunk: Chunk): Long = chunk.audioMs ?: loaded?.let { narrator.known(it.open, chunk, settings) }?.durationMs ?: chunk.estimatedMs()
     private fun spokenMs(chunk: Chunk): Long = (lengthOf(chunk) - chunk.pauseMs).coerceAtLeast(1)
     private fun chapterLength(): Long = chunks.sumOf(::lengthOf)
 
@@ -368,6 +419,8 @@ class BookPlayer(
                     publish()
                     checkSleep()
                     if (++sinceSaved >= 10) save()
+                    // Listening on for a while means that the place was found.
+                    if (slept.value != null && ++heardSince > 150) slept.value = null
                     delay(400)
                 }
             }
@@ -380,6 +433,8 @@ class BookPlayer(
         player.volume = (left / FADE_MS).coerceIn(0f, 1f)
         if (left <= 0) {
             sleep.value = null
+            slept.value = sleepSetAt
+            heardSince = 0
             pause()
             player.volume = 1f
         }
@@ -403,7 +458,8 @@ class BookPlayer(
             sentence = text.substring(segment.start.coerceAtMost(text.length), segment.end.coerceAtMost(text.length)),
             elapsedMs = elapsed(), chapterMs = chapterLength(), playing = player.isPlaying,
             preparing = wantsToPlay && failure == null && !player.isPlaying,
-            natural = narrator.known(l.open, chunk, settings)?.natural == true, error = failure,
+            natural = chunk.audioMs == null && narrator.known(l.open, chunk, settings)?.natural == true, error = failure,
+            speed = speed, recorded = chunk.audioMs != null,
         )
     }
 
@@ -413,7 +469,7 @@ class BookPlayer(
         val l = loaded ?: return State.Builder().setAvailableCommands(IDLE_COMMANDS).build()
         val art = library.cover(l.book)?.let(Uri::fromFile)
         val items = l.open.content.chapters.mapIndexed { i, c ->
-            val ms = if (i == chapter) chapterLength() else (l.open.index.chapterLength(i) / Chunk.CHARS_PER_SECOND * 1000).toLong()
+            val ms = if (i == chapter) chapterLength() else l.open.estimatedMs(i)
             val metadata = MediaMetadata.Builder().setTitle(c.title).setArtist(l.open.content.title).setAlbumTitle(l.open.content.title)
                 .setAlbumArtist(l.open.content.author).setArtworkUri(art).setTrackNumber(i + 1).setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK_CHAPTER).build()
             MediaItemData.Builder(i).setMediaItem(MediaItem.Builder().setMediaId(l.book.id).setMediaMetadata(metadata).build())
@@ -435,7 +491,7 @@ class BookPlayer(
             .setContentPositionMs { elapsed() }
             .setPlaybackParameters(player.playbackParameters)
             .setAudioAttributes(player.audioAttributes)
-            .setSeekBackIncrementMs(SKIP_MS).setSeekForwardIncrementMs(SKIP_MS)
+            .setSeekBackIncrementMs(skipMs).setSeekForwardIncrementMs(skipMs)
             .build()
     }
 
@@ -465,17 +521,17 @@ class BookPlayer(
     }
 
     override fun handleSetPlaybackParameters(parameters: PlaybackParameters): ListenableFuture<*> {
-        player.playbackParameters = parameters
+        setSpeed(parameters.speed)
         return Futures.immediateVoidFuture()
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         when (seekCommand) {
-            Player.COMMAND_SEEK_BACK -> jump(-SKIP_MS)
-            Player.COMMAND_SEEK_FORWARD -> jump(SKIP_MS)
-            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> if (settings.headsetSkipsChapter) goToChapter(chapter + 1) else jump(SKIP_MS)
+            Player.COMMAND_SEEK_BACK -> jump(-skipMs)
+            Player.COMMAND_SEEK_FORWARD -> jump(skipMs)
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> if (settings.headsetSkipsChapter) goToChapter(chapter + 1) else jump(skipMs)
             Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM ->
-                if (!settings.headsetSkipsChapter) jump(-SKIP_MS) else goToChapter(if (elapsed() > 4_000) chapter else (chapter - 1).coerceAtLeast(0))
+                if (!settings.headsetSkipsChapter) jump(-skipMs) else goToChapter(if (elapsed() > 4_000) chapter else (chapter - 1).coerceAtLeast(0))
             else -> {
                 if (mediaItemIndex != C.INDEX_UNSET && mediaItemIndex != chapter) goToChapter(mediaItemIndex)
                 else seekInChapter(if (positionMs == C.TIME_UNSET) 0 else positionMs)
@@ -507,10 +563,12 @@ class BookPlayer(
         override fun open(spec: DataSpec): Long {
             uri = spec.uri
             val (chapter, index) = spec.uri.pathSegments.map { it.toInt() }
-            val audio = try {
+            val sound = try {
                 runBlocking {
                     val open = library.open(spec.uri.host!!) ?: throw IOException("Book is gone")
-                    narrator.audio(open, open.chunks(chapter).getOrNull(index) ?: throw IOException("Text changed"))
+                    val track = open.content.audio?.getOrNull(chapter)
+                    if (track != null) library.recording(open.id, track.file)
+                    else narrator.audio(open, open.chunks(chapter).getOrNull(index) ?: throw IOException("Text changed")).file
                 }
             } catch (e: InterruptedException) {
                 throw InterruptedIOException().apply { initCause(e) }
@@ -519,7 +577,7 @@ class BookPlayer(
             } catch (e: Exception) {
                 throw IOException(e)
             }
-            return file.open(spec.buildUpon().setUri(Uri.fromFile(audio.file)).build())
+            return file.open(spec.buildUpon().setUri(Uri.fromFile(sound)).build())
         }
 
         override fun read(buffer: ByteArray, offset: Int, length: Int) = file.read(buffer, offset, length)
@@ -528,7 +586,6 @@ class BookPlayer(
     }
 
     companion object {
-        const val SKIP_MS = 15_000L
         private const val FADE_MS = 12_000f
 
         private val IDLE_COMMANDS: Player.Commands = Player.Commands.Builder()

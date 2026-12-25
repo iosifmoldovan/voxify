@@ -2,6 +2,8 @@
 
 package ro.voxify.app.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Process
 import android.os.SystemClock
 import androidx.compose.foundation.background
@@ -23,14 +25,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -45,16 +51,22 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -62,24 +74,26 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.Note
 import ro.voxify.app.data.NoteKind
 import ro.voxify.app.data.Settings
-import ro.voxify.app.player.BookPlayer
 import ro.voxify.app.player.NowPlaying
 import ro.voxify.app.player.SleepTimer
 
-private val speeds = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
-private fun speedLabel(s: Float) = "%.2f".format(s).trimEnd('0').trimEnd('.', ',').replace('.', ',') + "×"
+val speeds = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
+fun speedLabel(s: Float) = "%.2f".format(s).trimEnd('0').trimEnd('.', ',').replace('.', ',') + "×"
 
 @Composable
 fun PlayerScreen(nav: NavHostController, settings: Settings) {
@@ -103,10 +117,12 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
         if (app.player.now.value == null) failed = true
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        PlayerBar(nav, now?.title.orEmpty(), now != null) { sheet = "chapters" }
+    val page = MaterialTheme.colorScheme.background
+    val glow = lerp(page, coverColor(book) ?: page, if (light) 0.28f else 0.5f)
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to glow, 0.62f to page)).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        PlayerBar(nav, now?.title.orEmpty(), now?.author.orEmpty(), now != null) { sheet = "chapters" }
         when {
-            now != null -> PlayerBody(now, book, settings, problem?.message, onSheet = { sheet = it }, onRead = dropUnlessResumed { nav.popBackStack(); nav.reader(now.bookId) })
+            now != null -> PlayerBody(now, book, settings, problem?.message, onSheet = { sheet = it }, onSettings = { nav.navigate("settings") { launchSingleTop = true } }, onRead = dropUnlessResumed { nav.popBackStack(); nav.reader(now.bookId) })
             failed -> Box(Modifier.weight(1f).padding(36.dp), contentAlignment = Alignment.Center) {
                 Text("Nu am putut pregăti cartea. Închide și încearcă din nou.", textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -116,47 +132,82 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
 
     if (now != null) when (sheet) {
         "chapters" -> openBook(now.bookId)?.let { ChapterSheet(it, now.chapter, { sheet = null }) { c -> sheet = null; app.player.goToChapter(c) } }
-        "speed" -> Choices("Viteza", speeds.map { it to speedLabel(it) }, settings.speed, { sheet = null }) { v -> app.scope.launch { app.settings.update { it.copy(speed = v) } } }
+        "speed" -> Choices(
+            "Viteza acestei cărți", speeds.map { it to speedLabel(it) }, now.speed, { sheet = null },
+            footer = {
+                if (now.speed != settings.speed) TextButton({ sheet = null; app.scope.launch { app.settings.update { it.copy(speed = now.speed) }; app.player.setSpeed(null) } }) { Text("Folosește ${speedLabel(now.speed)} la toate cărțile") }
+            },
+        ) { v -> app.player.setSpeed(v.takeIf { it != settings.speed }) }
         "sleep" -> {
             val sleep by app.player.sleep.collectAsStateWithLifecycle()
             Choices(
                 "Oprește după", listOf(null to "Niciodată", 10 to "10 min", 15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "1 oră", -1 to "La finalul capitolului"),
                 when (sleep) { null -> null; SleepTimer.EndOfChapter -> -1; else -> 0 }, { sheet = null },
-            ) { m -> app.player.sleep.value = when (m) { null -> null; -1 -> SleepTimer.EndOfChapter; else -> SleepTimer.At(SystemClock.elapsedRealtime() + m * 60_000L) } }
+            ) { m -> app.player.setSleep(when (m) { null -> null; -1 -> SleepTimer.EndOfChapter; else -> SleepTimer.At(SystemClock.elapsedRealtime() + m * 60_000L) }) }
         }
     }
 }
 
 @Composable
-private fun PlayerBar(nav: NavHostController, title: String, chapters: Boolean, onChapters: () -> Unit) =
+private fun PlayerBar(nav: NavHostController, title: String, author: String, chapters: Boolean, onChapters: () -> Unit) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         BackButton(nav, Icons.Rounded.KeyboardArrowDown, "Închide")
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (author.isNotBlank()) Text(author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         IconButton(onChapters, enabled = chapters) { Icon(Icons.AutoMirrored.Rounded.FormatListBulleted, "Capitole") }
     }
 
 @Composable
-private fun PlayerBody(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onRead: () -> Unit) {
+private fun PlayerBody(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onSettings: () -> Unit, onRead: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight && maxHeight < 480.dp
         if (wide) Row(Modifier.fillMaxSize()) {
             CoverOrText(now, book, Modifier.weight(1f).fillMaxHeight())
-            PlayerControls(now, settings, problem, onSheet, onRead, Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()))
+            PlayerControls(now, book, settings, problem, onSheet, onSettings, onRead, Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()))
         } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             CoverOrText(now, book, Modifier.weight(1f).fillMaxWidth())
-            PlayerControls(now, settings, problem, onSheet, onRead, Modifier.widthIn(max = 640.dp))
+            PlayerControls(now, book, settings, problem, onSheet, onSettings, onRead, Modifier.widthIn(max = 640.dp))
         }
     }
+}
+
+@Composable
+private fun PlayerCover(book: Book, width: Dp) = Cover(book, width, Modifier.shadow(18.dp, RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp, topEnd = 8.dp, bottomEnd = 8.dp)))
+
+/** The mean colour of the cover, for the light behind it. */
+@Composable
+private fun coverColor(book: Book?): Color? {
+    val library = LocalContext.current.app.library
+    return produceState(book?.let(::toneOf), book?.id) {
+        val file = book?.let(library::cover)
+        value = if (file == null) book?.let(::toneOf) else withContext(Dispatchers.IO) {
+            runCatching {
+                val small = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 16 })
+                Color(Bitmap.createScaledBitmap(small, 1, 1, true).getPixel(0, 0))
+            }.getOrNull()
+        } ?: book.let(::toneOf)
+    }.value
 }
 
 /** The cover, as on any audiobook; a touch turns it into the sentence being read, and back. */
 @Composable
 private fun CoverOrText(now: NowPlaying, book: Book?, modifier: Modifier) {
     var asText by rememberSaveable { mutableStateOf(false) }
+    if (now.recorded) {
+        BoxWithConstraints(modifier, contentAlignment = Alignment.Center) { if (book != null) PlayerCover(book, minOf(maxWidth * 0.66f, maxHeight * 0.61f, 300.dp)) }
+        return
+    }
     val label = if (asText) "Arată coperta" else "Arată textul care se citește"
     BoxWithConstraints(modifier.clickable(onClickLabel = label) { asText = !asText }, contentAlignment = Alignment.Center) {
         if (asText || book == null) Sentence(now, Modifier.fillMaxSize())
-        else Cover(book, minOf(maxWidth * 0.62f, maxHeight * 0.6f, 280.dp))
+        else PlayerCover(book, minOf(maxWidth * 0.66f, maxHeight * 0.61f, 300.dp))
+        Icon(
+            if (asText) Icons.Rounded.Image else Icons.AutoMirrored.Rounded.Notes, null,
+            Modifier.align(Alignment.BottomEnd).padding(end = 22.dp, bottom = 10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)).padding(9.dp).size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -167,7 +218,7 @@ private fun Sentence(now: NowPlaying, modifier: Modifier) =
     }
 
 @Composable
-private fun PlayerControls(now: NowPlaying, settings: Settings, problem: String?, onSheet: (String) -> Unit, onRead: () -> Unit, modifier: Modifier) {
+private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onSettings: () -> Unit, onRead: () -> Unit, modifier: Modifier) {
     val app = LocalContext.current.app
     val message = LocalMessage.current
     val sleep by app.player.sleep.collectAsStateWithLifecycle()
@@ -175,12 +226,19 @@ private fun PlayerControls(now: NowPlaying, settings: Settings, problem: String?
     val ear = MaterialTheme.colorScheme.tertiary
     val progress = dragging ?: if (now.chapterMs == 0L) 0f else (now.elapsedMs.toFloat() / now.chapterMs).coerceIn(0f, 1f)
     Column(modifier.padding(horizontal = 20.dp)) {
-        val notice = now.error ?: problem ?: "Adaugă o cheie Google în Setări ca să asculți cu vocea naturală.".takeIf { settings.naturalVoice && !settings.hasGoogleKey && !now.natural }
-        if (notice != null) Surface(Modifier.fillMaxWidth().padding(bottom = 14.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        val notice = now.error ?: problem.takeIf { !now.recorded } ?: "Adaugă o cheie Google în Setări ca să asculți cu vocea naturală.".takeIf { settings.naturalVoice && !settings.hasGoogleKey && !now.natural }.takeIf { !now.recorded }
+        if (notice != null) Surface(onSettings, Modifier.fillMaxWidth().padding(bottom = 14.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(notice, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        SleepCard(now)
         Text(now.chapterTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (now.author.isNotBlank()) Text(now.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            listOfNotNull(
+                "${now.chapter + 1} din ${now.chapterCount}".takeIf { now.chapterCount > 1 },
+                book?.let { "încă ${duration(minutesOf(((it.totalChars - it.doneChars).coerceAtLeast(0) / now.speed).toLong()))} din carte" },
+            ).joinToString(" · "),
+            Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
         StepSlider(
             "Poziția în capitol", progress, 0f..1f, 0,
             colors = SliderDefaults.colors(thumbColor = ear, activeTrackColor = ear, inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -189,32 +247,57 @@ private fun PlayerControls(now: NowPlaying, settings: Settings, problem: String?
         Row {
             val shown = dragging?.let { (it * now.chapterMs).toLong() } ?: now.elapsedMs
             Text(clock(shown), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("−" + clock(((now.chapterMs - shown).coerceAtLeast(0) / settings.speed).toLong()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("−" + clock(((now.chapterMs - shown).coerceAtLeast(0) / now.speed).toLong()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconButton({ app.player.goToChapter(if (now.elapsedMs > 4000 || now.chapter == 0) now.chapter else now.chapter - 1) }, Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipPrevious, "Capitolul anterior", Modifier.size(30.dp)) }
-            SkipButton(Icons.Rounded.FastRewind, "Înapoi 15 secunde") { app.player.jump(-BookPlayer.SKIP_MS) }
+            SkipButton(Icons.Rounded.FastRewind, "Înapoi", settings.skipSeconds) { app.player.jump(-app.player.skipMs) }
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) { PlayButton(now, app.player::toggle, Modifier.size(88.dp), 48) }
-            SkipButton(Icons.Rounded.FastForward, "Înainte 15 secunde") { app.player.jump(BookPlayer.SKIP_MS) }
+            SkipButton(Icons.Rounded.FastForward, "Înainte", settings.skipSeconds) { app.player.jump(app.player.skipMs) }
             IconButton({ app.player.goToChapter(now.chapter + 1) }, Modifier.size(48.dp), enabled = now.chapter < now.chapterCount - 1) { Icon(Icons.Rounded.SkipNext, "Capitolul următor", Modifier.size(30.dp)) }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Tool(Icons.Rounded.Speed, speedLabel(settings.speed), description = "Viteza ${speedLabel(settings.speed)}") { onSheet("speed") }
+            Tool(Icons.Rounded.Speed, speedLabel(now.speed), active = now.speed != settings.speed, description = "Viteza ${speedLabel(now.speed)}") { onSheet("speed") }
             Tool(Icons.Rounded.Bedtime, when (val s = sleep) { null -> "Somn"; is SleepTimer.At -> "${((s.elapsedRealtime - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1)} min"; SleepTimer.EndOfChapter -> "Capitol" }, active = sleep != null) { onSheet("sleep") }
             Tool(Icons.Rounded.BookmarkAdd, "Semn") {
-                app.scope.launch { app.library.addNote(Note(bookId = now.bookId, kind = NoteKind.BOOKMARK, chapter = now.chapter, block = now.segment.block, start = now.segment.start, endBlock = now.segment.block, end = now.segment.end, quote = now.sentence, createdAt = System.currentTimeMillis())) }
-                message("Am salvat fraza în Notițe.")
+                app.scope.launch { app.library.addNote(Note(bookId = now.bookId, kind = NoteKind.BOOKMARK, chapter = now.chapter, block = now.segment.block, start = now.segment.start, endBlock = now.segment.block, end = now.segment.end, quote = now.sentence.ifBlank { "${now.chapterTitle}, la ${clock(now.elapsedMs)}" }, createdAt = System.currentTimeMillis())) }
+                message(if (now.recorded) "Am pus un semn aici. Îl găsești în Notițe." else "Am salvat fraza în Notițe.")
             }
-            Tool(Icons.AutoMirrored.Rounded.MenuBook, "Citește", onClick = onRead)
+            if (!now.recorded) Tool(Icons.AutoMirrored.Rounded.MenuBook, "Citește", onClick = onRead)
+        }
+    }
+}
+
+/** While the timer runs: how to get more time. After it has run out: how to get back to what was last heard awake. */
+@Composable
+private fun SleepCard(now: NowPlaying) {
+    val player = LocalContext.current.app.player
+    val sleep by player.sleep.collectAsStateWithLifecycle()
+    val slept = player.slept.collectAsStateWithLifecycle().value?.takeIf { it.bookId == now.bookId }
+    val timer = sleep as? SleepTimer.At
+    if (timer == null && slept == null) return
+    Surface(Modifier.fillMaxWidth().padding(bottom = 14.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        if (timer != null) Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Mă opresc în ${count(((timer.elapsedRealtime - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1), "minut", "minute")}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            TextButton({ player.moreSleep(10) }) { Text("Încă 10 minute") }
+        } else if (slept != null) Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Ai adormit ascultând?", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                IconButton({ player.slept.value = null }) { Icon(Icons.Rounded.Close, "Nu, continui de aici") }
+            }
+            Row {
+                TextButton({ player.slept.value = null; player.jump(-5 * 60_000L) }) { Text("5 minute înapoi") }
+                TextButton({ player.slept.value = null; player.goTo(slept.from) }) { Text("De la pornirea temporizatorului") }
+            }
         }
     }
 }
 
 @Composable
-private fun SkipButton(icon: ImageVector, label: String, onClick: () -> Unit) = Column(
-    Modifier.clip(CircleShape).clickable(onClickLabel = label, onClick = onClick).size(68.dp).semantics(mergeDescendants = true) { contentDescription = label },
+private fun SkipButton(icon: ImageVector, label: String, seconds: Int, onClick: () -> Unit) = Column(
+    Modifier.clip(CircleShape).clickable(onClickLabel = label, onClick = onClick).size(68.dp).semantics(mergeDescendants = true) { contentDescription = "$label $seconds secunde" },
     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-) { Icon(icon, null, Modifier.size(34.dp)); Text("15 s", style = MaterialTheme.typography.labelMedium) }
+) { Icon(icon, null, Modifier.size(34.dp)); Text("$seconds s", style = MaterialTheme.typography.labelMedium) }
 
 @Composable
 private fun Tool(icon: ImageVector, label: String, active: Boolean = false, description: String = label, onClick: () -> Unit) = Column(
@@ -227,11 +310,12 @@ private fun Tool(icon: ImageVector, label: String, active: Boolean = false, desc
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun <T> Choices(title: String, options: List<Pair<T, String>>, current: T, onClose: () -> Unit, onPick: (T) -> Unit) = ModalBottomSheet(onClose) {
+private fun <T> Choices(title: String, options: List<Pair<T, String>>, current: T, onClose: () -> Unit, footer: @Composable () -> Unit = {}, onPick: (T) -> Unit) = ModalBottomSheet(onClose) {
     Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 36.dp).verticalScroll(rememberScrollState())) {
         Text(title, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             options.forEach { (value, label) -> FilterChip(value == current, { onPick(value); onClose() }, { Text(label, Modifier.padding(vertical = 10.dp)) }) }
         }
+        footer()
     }
 }

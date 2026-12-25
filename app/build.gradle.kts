@@ -49,6 +49,12 @@ android {
     }
     buildFeatures { compose = true }
     testOptions.unitTests.isIncludeAndroidResources = true
+    testOptions.unitTests.all {
+        it.maxHeapSize = "3g"
+        it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+        // Lets the screen test draw as a phone does.
+        it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+    }
     packaging.resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
 }
 
@@ -79,6 +85,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.mlkit.text)
 
+    debugImplementation(libs.compose.ui.test.manifest)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)

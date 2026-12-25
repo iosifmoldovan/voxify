@@ -6,15 +6,16 @@ The interface is in Romanian. Books can be in Romanian or English.
 
 ## What it does
 
-- **Library**: imports EPUB, PDF, DOCX and TXT files, with covers, authors, progress and shelves.
+- **Library**: imports EPUB, PDF, DOCX and TXT files, with covers, authors, progress, favorites, collections and search inside a book.
+- **Audiobooks**: imports MP3, M4B, M4A and other recordings. Files of one album become one book; chapter marks inside a file are read.
 - **Clean text**: page numbers, running headers, footnotes, contents, imprint and bibliography are recognised and not read aloud. Every skipped passage is listed in the app and can be put back.
-- **Listening**: natural Google voices (Chirp 3 HD), which can be compared on a passage of the book, or the phone's own voice, own pronunciations for names, chapters, speed, 15-second skips, sleep timer, lock screen and headset controls. Chapters can be recorded in advance for use without internet.
-- **Reading**: fonts, sizes and paper colours, plus the original pages of a PDF.
+- **Listening**: natural Google voices (Chirp 3 HD), which can be compared on a passage of the book, or the phone's own voice, own pronunciations for names, chapters, a speed for each book, skips of 10, 15 or 30 seconds, a sleep timer that can be extended and helps to find the place again, lock screen and headset controls. Chapters can be recorded in advance for use without internet.
+- **Reading**: fonts, sizes and paper colours, plus the original pages of a PDF, with the sentence being spoken marked on them. Mistakes in the text can be corrected.
 - **Notes**: highlights, notes and bookmarks, also while listening, with export.
 - **Backup**: notes, progress and plans saved to a file and brought back, matched to books by the content of their file.
 - **Reading plan**: by finish date or minutes per day, with a daily reminder.
 
-Books protected by DRM and Kindle files cannot be opened. The text of scanned PDFs is recognised on the phone, page by page, after they are added.
+Books protected by DRM and Kindle files cannot be opened. The text of scanned PDFs, and of scanned pages inside other PDFs, is recognised on the phone after they are added.
 
 ## Run it
 

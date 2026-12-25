@@ -1,7 +1,6 @@
 package ro.voxify.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +20,8 @@ import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,10 +64,10 @@ import ro.voxify.core.Position
 private class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    Tab("library", "Cărți", Icons.AutoMirrored.Rounded.LibraryBooks),
+    Tab("home", "Acasă", Icons.Rounded.Home),
+    Tab("library", "Bibliotecă", Icons.AutoMirrored.Rounded.LibraryBooks),
     Tab("plan", "Plan", Icons.AutoMirrored.Rounded.EventNote),
     Tab("notes", "Notițe", Icons.Rounded.EditNote),
-    Tab("settings", "Setări", Icons.Rounded.Tune),
 )
 
 fun NavHostController.reader(id: String, at: Position? = null) =
@@ -108,23 +109,24 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                 bottomBar = {
                     val onTab = tabs.any { it.route == route }
                     Column {
-                        AnimatedVisibility(now != null && (onTab || route?.startsWith("book/") == true)) {
-                            now?.let { MiniPlayer(it, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = !onTab) }
+                        AnimatedVisibility(now != null && (onTab || route == "settings" || route?.startsWith("book/") == true)) {
+                            now?.let { n -> MiniPlayer(n, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = !onTab) }
                         }
                         if (onTab) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                             tabs.forEach { tab ->
                                 NavigationBarItem(
                                     selected = route == tab.route,
                                     onClick = { nav.navigate(tab.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } },
-                                    icon = { Icon(tab.icon, null) }, label = { Text(tab.label) },
+                                    modifier = Modifier.testTag("tab-${tab.route}"), icon = { Icon(tab.icon, null) }, label = { Text(tab.label) },
                                 )
                             }
                         }
                     }
                 },
             ) { padding ->
-                NavHost(nav, "library", Modifier.fillMaxSize()) {
-                    composable("library") { ScreenPad(padding) { LibraryScreen(nav, padding) } }
+                NavHost(nav, "home", Modifier.fillMaxSize()) {
+                    composable("home") { ScreenPad(padding) { HomeScreen(nav, settings, padding) } }
+                    composable("library") { ScreenPad(padding) { LibraryScreen(nav, settings, padding) } }
                     composable("plan") { ScreenPad(padding) { PlanScreen(nav, settings, padding, askNotifications) } }
                     composable("notes") { ScreenPad(padding) { NotesScreen(nav, padding) } }
                     composable("settings") { ScreenPad(padding) { SettingsScreen(nav, settings, padding) } }
@@ -154,18 +156,27 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
 private fun ScreenPad(padding: PaddingValues, content: @Composable () -> Unit) =
     Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal)).consumeWindowInsets(padding).imePadding()) { content() }
 
+/** What is playing, on every screen: a touch opens the player. */
 @Composable
-fun MiniPlayer(now: NowPlaying, onOpen: () -> Unit, onToggle: () -> Unit, bottomInset: Boolean) {
-    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-        Column(Modifier.clickable(onClick = onOpen).then(if (bottomInset) Modifier.navigationBarsPadding() else Modifier)) {
-            ProgressLine(if (now.chapterMs == 0L) 0f else now.elapsedMs.toFloat() / now.chapterMs, color = MaterialTheme.colorScheme.tertiary, height = 3.dp)
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+fun MiniPlayer(now: NowPlaying, skipSeconds: Int, onOpen: () -> Unit, onToggle: () -> Unit, bottomInset: Boolean) {
+    val app = LocalContext.current.app
+    val books by app.library.books.collectAsStateWithLifecycle(emptyList())
+    val book = books.firstOrNull { it.id == now.bookId }
+    Surface(
+        onOpen, Modifier.then(if (bottomInset) Modifier.navigationBarsPadding() else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 6.dp,
+    ) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (book != null) Cover(book, 34.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(now.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(now.error ?: now.chapterTitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(now.error ?: now.chapterTitle, style = MaterialTheme.typography.bodySmall, color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                IconButton({ app.player.jump(-app.player.skipMs) }) { Icon(Icons.Rounded.Replay, "Înapoi $skipSeconds secunde") }
                 PlayButton(now, onToggle, Modifier.size(48.dp))
             }
+            ProgressLine(if (now.chapterMs == 0L) 0f else now.elapsedMs.toFloat() / now.chapterMs, color = MaterialTheme.colorScheme.tertiary, height = 3.dp)
         }
     }
 }

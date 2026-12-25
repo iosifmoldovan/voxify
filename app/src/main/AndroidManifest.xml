@@ -46,6 +46,7 @@
                 <data android:mimeType="application/epub+zip" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="audio/*" />
             </intent-filter>
         </activity>
 

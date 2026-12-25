@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -25,22 +27,33 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,40 +61,55 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import ro.voxify.app.app
+import kotlinx.coroutines.launch
 import ro.voxify.app.data.Book
+import ro.voxify.app.data.BookSort
+import ro.voxify.app.data.Collection
 import ro.voxify.app.data.ImportProgress
+import ro.voxify.app.data.Settings
 
-private enum class Shelf(val label: String) { ALL("Toate"), READING("În curs"), NEW("De citit"), DONE("Terminate") }
+private enum class Shelf(val label: String) { ALL("Toate"), READING("În curs"), NEW("Neîncepute"), FAVORITE("Favorite"), DONE("Terminate") }
 
 private fun Book.on(shelf: Shelf) = when (shelf) {
     Shelf.ALL -> true
     Shelf.READING -> isStarted && !isFinished
     Shelf.NEW -> !isStarted && !isFinished
+    Shelf.FAVORITE -> favorite
     Shelf.DONE -> isFinished
 }
 
 private val bookTypes = arrayOf(
     "application/epub+zip", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain",
     // Many file managers report EPUBs only as generic files.
-    "application/octet-stream", "application/zip",
+    "application/octet-stream", "application/zip", "audio/*",
 )
 
 @Composable
-fun LibraryScreen(nav: NavHostController, padding: PaddingValues) {
+fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingValues) {
     val app = LocalContext.current.app
     val books by app.library.books.collectAsStateWithLifecycle(null)
     val import by app.library.import.collectAsStateWithLifecycle()
+    val collections by app.library.collections.collectAsStateWithLifecycle(emptyList())
+    val inCollections by app.library.collectionBooks.collectAsStateWithLifecycle(emptyList())
     var shelf by rememberSaveable { mutableStateOf(Shelf.ALL) }
+    var collectionId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var author by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<Collection?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var authors by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) app.library.importAll(it) }
+    val add = addBooks()
 
     val all = books ?: return
-    val shown = all.filter { it.on(shelf) && (query.isBlank() || it.title.contains(query, true) || it.author.contains(query, true)) }
-    val current = all.firstOrNull { it.isStarted && !it.isFinished }
+    val collection = collections.firstOrNull { it.id == collectionId }
+    val chosen = remember(collection, inCollections) { collection?.let { c -> inCollections.filter { it.collectionId == c.id }.map { it.bookId }.toSet() } }
+    val byAuthor = author?.takeIf { a -> all.any { a in authorsOf(it) } }
+    val shown = all.filter { it.on(shelf) && (chosen == null || it.id in chosen) && (byAuthor == null || byAuthor in authorsOf(it)) && matches(it, query) }.sortedWith(settings.sort.order())
 
     LazyVerticalGrid(
         GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
@@ -90,73 +118,124 @@ fun LibraryScreen(nav: NavHostController, padding: PaddingValues) {
     ) {
         fun full(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
         full {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Biblioteca mea", Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                if (all.isNotEmpty()) Button({ picker.launch(bookTypes) }, contentPadding = PaddingValues(start = 14.dp, end = 18.dp)) {
-                    Icon(Icons.Rounded.Add, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Adaugă")
-                }
-            }
+            ScreenTitle("Bibliotecă") { if (all.isNotEmpty()) AddButton(add) }
         }
         import?.let { state -> full { ImportCard(state) } }
         if (all.isEmpty()) {
-            if (import == null) full {
-                EmptyState(Icons.Rounded.AutoStories, "Raftul te așteaptă", "Adaugă cărțile tale în format EPUB, PDF, DOCX sau TXT. Le poți citi sau asculta, iar aplicația ține minte unde ai rămas.") {
-                    Button({ picker.launch(bookTypes) }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Adaugă prima carte") }
-                }
-            }
+            if (import == null) full { FirstBook(add) }
             return@LazyVerticalGrid
         }
-        if (current != null && query.isBlank() && shelf == Shelf.ALL) full {
-            ContinueCard(current, { nav.navigate("book/${current.id}") }, { nav.reader(current.id) }) {
-                app.player.play(current)
-                nav.navigate("player") { launchSingleTop = true }
-            }
-        }
         if (all.size > 6) full {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Caută după titlu sau autor") }, singleLine = true, shape = RoundedCornerShape(14.dp))
-        }
-        // With a few books everything is in view anyway.
-        if (all.size > 6 && query.isBlank() && shelf == Shelf.ALL) {
-            val reading = all.filter { it.on(Shelf.READING) && it.id != current?.id }
-            if (reading.isNotEmpty()) full { BookRow("Începute", reading.take(12)) { nav.navigate("book/${it.id}") } }
-            val added = all.filter { it.on(Shelf.NEW) }.sortedByDescending { it.addedAt }
-            if (added.isNotEmpty()) full { BookRow("Adăugate recent", added.take(12)) { nav.navigate("book/${it.id}") } }
-            full { SectionTitle("Toate cărțile") }
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Caută după titlu sau autor") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Șterge căutarea") } }, singleLine = true, shape = RoundedCornerShape(14.dp))
         }
         full {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(Shelf.entries) { s -> FilterChip(shelf == s, { shelf = s }, { Text("${s.label} · ${all.count { it.on(s) }}") }) }
+            LazyRow(Modifier.bleed(20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+                item {
+                    Box {
+                        AssistChip({ menu = true }, { Text(sorts.first { it.first == settings.sort }.second) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Sort, "Ordinea cărților", Modifier.size(18.dp)) })
+                        DropdownMenu(menu, { menu = false }) {
+                            sorts.forEach { (sort, label) ->
+                                DropdownMenuItem({ Text(label) }, { menu = false; app.scope.launch { app.settings.update { it.copy(sort = sort) } } }, trailingIcon = { if (sort == settings.sort) Icon(Icons.Rounded.Check, "Aleasă") })
+                            }
+                        }
+                    }
+                }
+                if (byAuthor != null) item { FilterChip(true, { author = null }, { Text(byAuthor) }, trailingIcon = { Icon(Icons.Rounded.Close, "Arată toți autorii", Modifier.size(18.dp)) }) }
+                else if (all.flatMap(::authorsOf).distinct().size > 1) item { FilterChip(false, { authors = true }, { Text("Autor") }) }
+                items(Shelf.entries.filter { s -> s == Shelf.ALL || all.any { it.on(s) } }) { s ->
+                    FilterChip(shelf == s && chosen == null, { shelf = s; collectionId = null }, { Text("${s.label} · ${all.count { it.on(s) }}") })
+                }
+                items(collections, key = { "c${it.id}" }) { c ->
+                    FilterChip(
+                        c.id == collection?.id, { shelf = Shelf.ALL; collectionId = if (c.id == collectionId) null else c.id }, { Text(c.name) },
+                        trailingIcon = { if (c.id == collection?.id) Icon(Icons.Rounded.Edit, "Editează colecția", Modifier.size(18.dp).clickable { editing = c }) },
+                    )
+                }
             }
         }
-        if (shown.isEmpty()) full { Text(if (query.isNotBlank()) "Nicio carte nu se potrivește căutării." else "Nicio carte aici deocamdată.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (shown.isEmpty()) full { Text(if (query.isNotBlank()) "Nicio carte nu se potrivește căutării." else if (chosen != null) "Colecția e goală. Pune cărți în ea din meniul fiecărei cărți." else "Nicio carte aici deocamdată.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(shown, key = { it.id }) { book ->
             BookTile(book) { nav.navigate("book/${book.id}") }
         }
     }
+    editing?.let { EditCollectionDialog(it) { editing = null } }
+    if (authors) AuthorsSheet(all, { authors = false }) { authors = false; author = it }
+}
+
+private val sorts = listOf(BookSort.RECENT to "Deschise recent", BookSort.ADDED to "Adăugate recent", BookSort.TITLE to "Titlu", BookSort.AUTHOR to "Autor", BookSort.PROGRESS to "Progres")
+
+private fun BookSort.order(): Comparator<Book> {
+    val words = java.text.Collator.getInstance(java.util.Locale.forLanguageTag("ro-RO"))
+    return when (this) {
+        BookSort.RECENT -> compareByDescending { it.openedAt ?: it.addedAt }
+        BookSort.ADDED -> compareByDescending { it.addedAt }
+        BookSort.TITLE -> compareBy(words) { it.title }
+        // Books without an author come last.
+        BookSort.AUTHOR -> compareBy<Book> { it.author.isBlank() }.thenBy(words) { it.author }.thenBy(words) { it.title }
+        BookSort.PROGRESS -> compareByDescending<Book> { !it.isFinished }.thenByDescending { it.progress }
+    }
+}
+
+private fun authorsOf(book: Book) = book.author.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+
+private fun matches(book: Book, query: String) = query.isBlank() || book.title.contains(query.trim(), true) || book.author.contains(query.trim(), true)
+
+@Composable
+private fun AuthorsSheet(books: List<Book>, onClose: () -> Unit, onPick: (String) -> Unit) = ModalBottomSheet(onClose) {
+    val words = remember { java.text.Collator.getInstance(java.util.Locale.forLanguageTag("ro-RO")) }
+    val list = remember(books) { books.flatMap(::authorsOf).groupingBy { it }.eachCount().toList().sortedWith(compareBy(words) { it.first }) }
+    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+        items(list) { (name, n) ->
+            Row(Modifier.fillMaxWidth().clickable { onPick(name) }.padding(horizontal = 24.dp, vertical = 14.dp)) {
+                Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(count(n.toLong(), "carte", "cărți"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Opens the phone's file picker and adds what was picked. */
+@Composable
+fun addBooks(): () -> Unit {
+    val app = LocalContext.current.app
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) app.library.importAll(it) }
+    return { picker.launch(bookTypes) }
 }
 
 @Composable
-private fun BookRow(title: String, books: List<Book>, onOpen: (Book) -> Unit) = Column {
-    SectionTitle(title)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(books, key = { it.id }) { book -> BookTile(book, Modifier.width(104.dp)) { onOpen(book) } }
+fun AddButton(onClick: () -> Unit) = Button(onClick, contentPadding = PaddingValues(start = 14.dp, end = 18.dp)) {
+    Icon(Icons.Rounded.Add, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text("Adaugă")
+}
+
+@Composable
+fun FirstBook(onAdd: () -> Unit) =
+    EmptyState(Icons.Rounded.AutoStories, "Raftul te așteaptă", "Adaugă cărți EPUB, PDF, DOCX sau TXT, ori audiobook-uri MP3 și M4B. Le poți citi sau asculta, iar aplicația ține minte unde ai rămas.") {
+        Button(onAdd) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text("Adaugă prima carte") }
+    }
+
+/** A shelf that slides sideways, edge to edge. */
+@Composable
+fun BookRow(title: String, books: List<Book>, onOpen: (Book) -> Unit) = Column {
+    SectionTitle(title, Modifier.padding(horizontal = 20.dp))
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+        items(books, key = { it.id }) { book -> BookTile(book, Modifier.width(124.dp), 124.dp) { onOpen(book) } }
     }
 }
 
 @Composable
-private fun BookTile(book: Book, modifier: Modifier = Modifier, onOpen: () -> Unit) =
+private fun BookTile(book: Book, modifier: Modifier = Modifier, width: Dp = 104.dp, onOpen: () -> Unit) =
     Column(modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onOpen)) {
-        Cover(book, 104.dp)
+        Cover(book, width, status = true)
         Spacer(Modifier.height(8.dp))
         Text(book.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
-            when { book.isFinished -> "Terminată"; book.isStarted -> percent(book.progress); else -> book.author.ifBlank { book.format.name } },
+            book.author.ifBlank { formatName(book) },
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 
 @Composable
-private fun ImportCard(state: ImportProgress) = Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+fun ImportCard(state: ImportProgress) = Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
     Column(Modifier.fillMaxWidth().padding(18.dp)) {
         Text("Pregătesc „${state.name}”", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text("Caut capitolele și separ textul de numere de pagină, antete și note.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -166,7 +245,7 @@ private fun ImportCard(state: ImportProgress) = Surface(shape = MaterialTheme.sh
 }
 
 @Composable
-private fun ContinueCard(book: Book, onOpen: () -> Unit, onRead: () -> Unit, onListen: () -> Unit) =
+fun ContinueCard(book: Book, onOpen: () -> Unit, onRead: () -> Unit, onListen: () -> Unit) =
     Surface(onOpen, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row {
@@ -187,7 +266,7 @@ private fun ContinueCard(book: Book, onOpen: () -> Unit, onRead: () -> Unit, onL
 @Composable
 fun ReadListenButtons(book: Book, onRead: () -> Unit, onListen: () -> Unit, modifier: Modifier = Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     val inner = PaddingValues(horizontal = 10.dp)
-    Button(onRead, Modifier.weight(1f), contentPadding = inner) { Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Citește", maxLines = 1) }
+    if (!book.isAudio) Button(onRead, Modifier.weight(1f), contentPadding = inner) { Icon(Icons.AutoMirrored.Rounded.MenuBook, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Citește", maxLines = 1) }
     if (book.hasText) Button(
         onListen, Modifier.weight(1f), contentPadding = inner,
         colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer),

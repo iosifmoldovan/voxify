@@ -34,6 +34,9 @@ data class BackupBook(
     val hasText: Boolean = true,
     val goalDeadline: Long? = null,
     val goalMinutes: Int? = null,
+    val favorite: Boolean = false,
+    val speed: Float? = null,
+    val collections: List<String> = emptyList(),
     val notes: List<BackupNote> = emptyList(),
     val days: List<BackupDay> = emptyList(),
 )

@@ -22,6 +22,9 @@ jobs:
       # Room checks later migrations against this file, so it has to be kept in the repository.
       - name: Show new database schemas
         run: git status --porcelain app/schemas | cut -c4- | xargs -r -I{} find {} -name '*.json' -exec sh -c 'echo "SCHEMA $1 $(gzip -c "$1" | base64 -w0)"' _ {} \;
+      - name: Show the screens
+        if: always() && startsWith(github.ref, 'refs/heads/work/')
+        run: for f in app/build/screens/*.jpg; do [ -e "$f" ] && base64 -w 6000 "$f" | sed "s|^|SCREEN $(basename "$f") |"; done; true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

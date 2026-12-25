@@ -21,7 +21,7 @@ import ro.voxify.core.Goal
 import ro.voxify.core.Lang
 import ro.voxify.core.Position
 
-enum class BookFormat { PDF, EPUB, DOCX, TXT }
+enum class BookFormat { PDF, EPUB, DOCX, TXT, /** A finished recording, with nothing to read. */ AUDIO }
 
 @Entity(tableName = "books")
 data class Book(
@@ -53,6 +53,7 @@ data class Book(
     val position get() = Position(chapter, block, offset)
     val progress: Float get() = if (totalChars == 0L) 0f else (doneChars.toFloat() / totalChars).coerceIn(0f, 1f)
     val isFinished get() = finishedAt != null
+    val isAudio get() = format == BookFormat.AUDIO
     val isStarted get() = doneChars > 0 || openedAt != null
     val goal: Goal? get() = goalDeadline?.let { Goal.ByDate(LocalDate.ofEpochDay(it)) } ?: goalMinutes?.let { Goal.PerDay(it) }
 }

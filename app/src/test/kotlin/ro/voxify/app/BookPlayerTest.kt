@@ -20,7 +20,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import android.net.Uri
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.Json
+import ro.voxify.app.data.AudioTags
 import ro.voxify.app.data.Book
+import ro.voxify.app.data.ImportResult
+import ro.voxify.app.data.Library
+import ro.voxify.app.data.Slept
+import ro.voxify.core.BookContent
+import ro.voxify.core.Lang
 import ro.voxify.app.data.Source
 import ro.voxify.app.player.BookPlayer
 import ro.voxify.app.player.SleepTimer
@@ -123,7 +133,7 @@ class BookPlayerTest {
         waitUntil("playing") { player.now.value?.chapter == 1 && player.isPlaying }
         player.pause()
         player.seekInChapter(5_000)
-        player.jump(-BookPlayer.SKIP_MS)
+        player.jump(-player.skipMs)
         waitUntil("the beginning") { player.now.value!!.elapsedMs == 0L }
         assertEquals(1, player.now.value!!.chapter)
         waitUntil("the saved place") { saved().chapter == 1 && saved().offset == 0 }
@@ -152,7 +162,7 @@ class BookPlayerTest {
         waitUntil("playing") { player.now.value?.chapter == 1 && player.isPlaying }
         player.pause()
         player.seekInChapter(player.now.value!!.chapterMs - 5_000)
-        player.jump(BookPlayer.SKIP_MS)
+        player.jump(player.skipMs)
         player.goToChapter(2)
         waitUntil("the saved place") { saved().chapter == 1 && saved().block == 4 }
         assertEquals(1, player.now.value!!.chapter)
@@ -224,6 +234,73 @@ class BookPlayerTest {
         assertNull(player.sleep.value)
         waitUntil("playing") { player.isPlaying }
         assertTrue(player.playWhenReady)
+    }
+
+    @Test fun `each book keeps its own speed`() {
+        player.play(book)
+        waitUntil("playing") { player.isPlaying }
+        player.setSpeed(1.5f)
+        waitUntil("the saved speed") { saved().speed == 1.5f }
+        player.settings = player.settings.copy(speed = 1.25f)
+        assertEquals(1.5f, inner.playbackParameters.speed)
+        val other = world.book(world.text("q.txt", "O altă carte, care se ascultă cu viteza obișnuită a tuturor cărților."))
+        player.play(other)
+        waitUntil("the other book") { player.now.value?.bookId == other.id }
+        assertEquals(1.25f, player.now.value!!.speed)
+        player.play(saved())
+        waitUntil("the first book") { player.now.value?.bookId == book.id }
+        assertEquals(1.5f, inner.playbackParameters.speed)
+    }
+
+    @Test fun `after the sleep timer the listener can go back to where it was set`() {
+        player.play(book, Position(1, 1))
+        waitUntil("playing") { player.now.value?.chapter == 1 && player.isPlaying }
+        val from = player.now.value!!.position
+        player.setSleep(SleepTimer.At(SystemClock.elapsedRealtime() + 3_000))
+        player.moreSleep(0)
+        waitUntil("the timer") { !player.playWhenReady }
+        assertEquals(Slept(book.id, from).bookId, player.slept.value!!.bookId)
+        assertTrue(player.slept.value!!.from >= from)
+        player.goTo(player.slept.value!!.from)
+        waitUntil("the place") { player.now.value!!.position == player.slept.value!!.from }
+        player.setSleep(null)
+        assertNull(player.slept.value)
+    }
+
+    @Test fun `a recorded book plays its chapters, also two from one file`() {
+        fun wav(name: String, seconds: Int) = File(context.cacheDir, name).apply { writeBytes(world.run { FakeVoice().wav("x".repeat(seconds * 20), Lang.RO) }) }
+        val tags = mapOf("2.wav" to AudioTags(album = "Povești", author = "Un autor", durationMs = 20_000), "10.wav" to AudioTags(album = "Povești", title = "Finalul", durationMs = 12_000))
+        val library = Library(context, world.db, world.scope, probe = { tags.getValue(it.lastPathSegment!!) })
+        library.importAll(listOf("10.wav" to 12, "2.wav" to 20).map { (n, s) -> Uri.fromFile(wav(n, s)) })
+        val id = (world.run { library.importResults.first() } as ImportResult.Done).bookId
+        val audio = world.run { world.db.books().get(id)!! }
+        assertEquals("Povești", audio.title)
+        assertEquals("Un autor", audio.author)
+        assertTrue(audio.totalChars in 530..533)
+        // As if the first file had a chapter mark in the middle.
+        val file = File(library.dir(id), "content.json")
+        val content = Json.decodeFromString<BookContent>(file.readText())
+        assertEquals(listOf("2", "Finalul"), content.chapters.map { it.title })
+        file.writeText(
+            Json.encodeToString(
+                content.copy(
+                    chapters = listOf(content.chapters[0], content.chapters[0].copy(title = "2 b"), content.chapters[1]),
+                    audio = listOf(content.audio!![0].copy(endMs = 8_000), content.audio!![0].copy(startMs = 8_000), content.audio!![1]),
+                ),
+            ),
+        )
+        val own = Library(context, world.db, world.scope)
+        val recorded = BookPlayer(context, own, Narrator(context, freshSettings(), GoogleVoice("http://localhost:1/"), voice, world.scope, own::dir), world.scope, world.db.books()::get, world.db.books()::lastOpened, TestExoPlayerBuilder(context).build())
+        recorded.play(audio, Position(0, 0, 5_000))
+        waitUntil("playing") { recorded.isPlaying }
+        assertTrue(recorded.now.value!!.recorded)
+        assertEquals(8_000L, recorded.now.value!!.chapterMs)
+        assertTrue(recorded.now.value!!.elapsedMs >= 5_000)
+        waitUntil("the second part of the file") { recorded.now.value!!.chapter == 1 && recorded.isPlaying }
+        assertEquals(12_000L, recorded.now.value!!.chapterMs)
+        waitUntil("the end", 60) { world.run { world.db.books().get(id)!! }.isFinished }
+        assertTrue(voice.said.isEmpty())
+        recorded.release()
     }
 
     private fun silence(chapter: Int) {

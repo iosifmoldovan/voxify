@@ -94,7 +94,7 @@ object Sentences {
 data class Segment(val block: Int, val start: Int, val end: Int, val weight: Int)
 
 /** The unit that is sent to a voice and cached as one audio file. */
-data class Chunk(val chapter: Int, val segments: List<Segment>, val spoken: String, val pauseMs: Int) {
+data class Chunk(val chapter: Int, val segments: List<Segment>, val spoken: String, val pauseMs: Int, /** The length of a finished recording. */ val audioMs: Long? = null) {
     private val totalWeight = segments.sumOf { it.weight }.coerceAtLeast(1)
     val start: Position get() = segments.first().let { Position(chapter, it.block, it.start) }
 
@@ -106,7 +106,7 @@ data class Chunk(val chapter: Int, val segments: List<Segment>, val spoken: Stri
         MessageDigest.getInstance("SHA-1").digest("$voice|$pauseMs|$spoken".toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
-    fun estimatedMs(charsPerSecond: Float = CHARS_PER_SECOND): Long = (spoken.length / charsPerSecond * 1000).toLong() + pauseMs
+    fun estimatedMs(charsPerSecond: Float = CHARS_PER_SECOND): Long = audioMs ?: (spoken.length / charsPerSecond * 1000).toLong() + pauseMs
 
     fun segmentAt(fraction: Float): Segment {
         val target = fraction.coerceIn(0f, 1f) * totalWeight
@@ -133,6 +133,13 @@ data class Chunk(val chapter: Int, val segments: List<Segment>, val spoken: Stri
 }
 
 object Narration {
+    /** A recorded chapter, in steps of five seconds that take the part of sentences: the place is kept to the step. */
+    fun recording(chapter: Int, durationMs: Long): List<Chunk> {
+        val end = durationMs.coerceIn(1, Int.MAX_VALUE.toLong()).toInt()
+        val segments = (0 until end step STEP_MS).map { Segment(0, it, minOf(it + STEP_MS, end), minOf(STEP_MS, end - it)) }
+        return listOf(Chunk(chapter, segments, "", 0, durationMs))
+    }
+
     /** No chunk says more than [maxChars] characters, because voices refuse longer requests. */
     fun chunks(content: BookContent, chapter: Int, maxChars: Int, words: Map<String, String> = emptyMap()): List<Chunk> {
         val blocks = content.chapters[chapter].blocks
@@ -219,6 +226,7 @@ object Narration {
     }
 
     private const val OPENING = 400
+    private const val STEP_MS = 5_000
     const val PAUSE_SENTENCE = 120
     const val PAUSE_PARAGRAPH = 450
     const val PAUSE_BEFORE_HEADING = 900

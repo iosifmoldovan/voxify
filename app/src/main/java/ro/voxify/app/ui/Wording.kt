@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import ro.voxify.app.data.Book
 import ro.voxify.app.data.RestoreResult
 import ro.voxify.core.Goal
 import ro.voxify.core.ReadingPlan
@@ -35,7 +36,7 @@ fun pagesOf(chars: Long): Long = (chars + ReadingPlan.CHARS_PER_PAGE - 1) / Read
 fun duration(minutes: Long): String = if (minutes < 60) "$minutes min" else "${minutes / 60} h" + if (minutes % 60 == 0L) "" else " ${minutes % 60} min"
 fun percent(f: Float): String = "${(f * 100).toInt()}%"
 
-private fun amount(chars: Long, joint: String) = "${count(pagesOf(chars), "pagină", "pagini")}$joint${duration(minutesOf(chars))}"
+private fun amount(chars: Long, joint: String, audio: Boolean) = if (audio) duration(minutesOf(chars)) else "${count(pagesOf(chars), "pagină", "pagini")}$joint${duration(minutesOf(chars))}"
 
 fun goalText(goal: Goal?): String = when (goal) {
     null -> "Alege un termen sau un timp pe zi"
@@ -44,8 +45,8 @@ fun goalText(goal: Goal?): String = when (goal) {
 }
 
 /** What a goal means in practice, before it is saved. */
-fun previewText(goal: Goal, plan: TodayPlan): String =
-    if (goal is Goal.ByDate) "Înseamnă cam ${amount(plan.targetChars, " sau ")} pe zi." else "O termini în jur de ${plan.finishDate?.pretty()}."
+fun previewText(goal: Goal, plan: TodayPlan, audio: Boolean = false): String =
+    if (goal is Goal.ByDate) "Înseamnă cam ${amount(plan.targetChars, " sau ", audio)} pe zi." else "O termini în jur de ${plan.finishDate?.pretty()}."
 
 fun deadlineText(goal: Goal, plan: TodayPlan): String = when {
     plan.overdue -> "Termenul a trecut. Alege altă dată."
@@ -53,7 +54,7 @@ fun deadlineText(goal: Goal, plan: TodayPlan): String = when {
     else -> "Termen: ${plan.finishDate?.pretty()}"
 }
 
-fun todayText(plan: TodayPlan): String = "Azi: ${amount(plan.remainingChars, ", cam ")}"
+fun todayText(plan: TodayPlan, audio: Boolean = false): String = "Azi: ${amount(plan.remainingChars, ", cam ", audio)}"
 
 /** One bar of the week, for people who hear the chart instead of seeing it. */
 fun dayText(day: LocalDate, read: Long, heard: Long): String =
@@ -64,6 +65,8 @@ fun restoredText(r: RestoreResult): String {
     return if (r.missing.isEmpty()) back
     else "$back Lipsesc din bibliotecă: ${r.missing.take(3).joinToString(", ") { "„$it”" }}${if (r.missing.size > 3) " și altele" else ""}. Adaugă-le și adu copia din nou."
 }
+
+fun formatName(book: Book): String = if (book.isAudio) "Audiobook" else book.format.name
 
 fun times(n: Int): String = if (needsDe(n.toLong())) "de $n de ori" else "de $n ori"
 

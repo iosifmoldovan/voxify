@@ -26,6 +26,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import ro.voxify.core.AudioChapters
+import ro.voxify.core.AudioMark
+import ro.voxify.core.AudioTrack
 import ro.voxify.core.Backup
 import ro.voxify.core.BackupBook
 import ro.voxify.core.BackupDay
@@ -41,6 +44,7 @@ import ro.voxify.core.EpubParser
 import ro.voxify.core.Language
 import ro.voxify.core.Lang
 import ro.voxify.core.Narration
+import ro.voxify.core.NaturalOrder
 import ro.voxify.core.OcrPage
 import ro.voxify.core.OcrPages
 import ro.voxify.core.PdfCleaner
@@ -59,7 +63,12 @@ class OpenBook(val id: String, val content: BookContent, private val words: Map<
     private val chunks = HashMap<Int, List<Chunk>>()
 
     @Synchronized
-    fun chunks(chapter: Int): List<Chunk> = chunks.getOrPut(chapter) { Narration.chunks(content, chapter, MAX_CHUNK, words) }
+    fun chunks(chapter: Int): List<Chunk> = chunks.getOrPut(chapter) { content.audio?.let { Narration.recording(chapter, it[chapter].durationMs) } ?: Narration.chunks(content, chapter, MAX_CHUNK, words)
+    }
+
+    /** How long a chapter takes at normal speed, before all of it is recorded. */
+    fun estimatedMs(chapter: Int): Long =
+        content.audio?.let { it[chapter].durationMs } ?: (index.chapterLength(chapter) / Chunk.CHARS_PER_SECOND * 1000).toLong()
 
     private companion object { const val MAX_CHUNK = 800 }
 }
@@ -83,6 +92,7 @@ class Library(
     /** How the reader wants certain words to be said. */
     private val words: suspend () -> Map<String, String> = { emptyMap() },
     /** Called with every new book that is only pictures of pages. */
+    private val probe: AudioProbe = PhoneAudioProbe(context),
     private val onScanned: (String) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
@@ -99,6 +109,8 @@ class Library(
     val books = db.books().all()
     val notes = db.notes().all()
     val days = db.days().all()
+    val collections = db.collections().all()
+    val collectionBooks = db.collections().books()
 
     private val _import = MutableStateFlow<ImportProgress?>(null)
     val import: StateFlow<ImportProgress?> = _import
@@ -119,6 +131,7 @@ class Library(
     fun toRecognise(book: Book, pageCount: Int): List<Int> =
         if (!book.hasText) (0 until pageCount).toList()
         else pictures(book.id).takeIf { it.exists() }?.readText()?.split(',')?.mapNotNull { it.toIntOrNull() }.orEmpty().filter { it < pageCount }
+    fun recording(id: String, name: String) = File(dir(id), "tracks/$name")
     fun image(id: String, name: String) = File(dir(id), "images/$name")
 
     suspend fun open(id: String): OpenBook? = loadLock.withLock {
@@ -137,8 +150,98 @@ class Library(
 
     fun importAll(uris: List<Uri>) = scope.launch {
         tidying.join()
-        uris.forEach { importOne(it) }
+        val (recordings, texts) = uris.partition(::isRecording)
+        texts.forEach { importOne(it) }
+        if (recordings.isNotEmpty()) importRecordings(recordings)
     }
+
+    private fun isRecording(uri: Uri) =
+        runCatching { context.contentResolver.getType(uri) }.getOrNull()?.startsWith("audio/") == true || recordingName.containsMatchIn(displayName(uri))
+
+    private class Recorded(val uri: Uri, val name: String, val tags: AudioTags)
+
+    /** Files of the same album are the chapters of one book; a file with its own chapters is a book by itself. */
+    private suspend fun importRecordings(uris: List<Uri>) {
+        _import.value = ImportProgress(displayName(uris.first()), null)
+        val files = withContext(Dispatchers.IO) { uris.map { Recorded(it, displayName(it), probe.read(it)) } }
+        val order = compareBy<Recorded> { it.tags.disc }.thenBy { it.tags.track }.thenBy(NaturalOrder) { it.name }
+        files.groupBy { f -> f.tags.album?.lowercase() ?: if (f.name.endsWith(".m4b", true) || f.tags.durationMs > WHOLE_BOOK_MS) f.name else "" }
+            .values.forEach { importBook(it.sortedWith(order)) }
+    }
+
+    private suspend fun importBook(files: List<Recorded>) {
+        val id = UUID.randomUUID().toString()
+        val folder = dir(id)
+        val name = files.first().name
+        val result = withContext(Dispatchers.IO) {
+            try {
+                if (files.any { protectedName.containsMatchIn(it.name) }) throw ProtectedBookException()
+                val tracks = File(folder, "tracks").apply { mkdirs() }
+                val digest = MessageDigest.getInstance("SHA-256")
+                val chapters = ArrayList<Chapter>()
+                val audio = ArrayList<AudioTrack>()
+                files.forEachIndexed { i, f ->
+                    _import.value = ImportProgress(f.name, i.toFloat() / files.size)
+                    if (f.tags.durationMs <= 0) throw UnreadableBookException("No length")
+                    val file = File(tracks, "%03d.%s".format(java.util.Locale.ROOT, i, f.name.substringAfterLast('.', "audio").lowercase().take(5)))
+                    copy(f.uri, file, digest)
+                    for ((title, from, to) in chaptersOf(f, file, i, files.size)) {
+                        chapters += Chapter(title, listOf(Block(BlockKind.PARAGRAPH, "")))
+                        audio += AudioTrack(file.name, from, to)
+                    }
+                }
+                val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
+                db.books().byFingerprint(fingerprint)?.let {
+                    folder.deleteRecursively()
+                    return@withContext ImportResult.Done(it.id, "„${it.title}” este deja în bibliotecă.")
+                }
+                val tags = files.first().tags
+                val title = tags.album ?: tags.title.takeIf { files.size == 1 } ?: bookName(name)
+                val content = BookContent(title, tags.author.orEmpty(), Lang.RO, chapters, audio)
+                File(folder, "content.json").writeText(json.encodeToString(BookContent.serializer(), content))
+                val picture = files.firstNotNullOfOrNull { it.tags.cover }?.let(::decodeCover)
+                picture?.let { bmp -> File(folder, "cover.jpg").outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) } }
+                db.books().insert(
+                    Book(
+                        id = id, title = content.title, author = content.author, lang = content.lang, format = BookFormat.AUDIO, fingerprint = fingerprint,
+                        hasCover = picture != null, hasText = true, totalChars = BookIndex(content).total, addedAt = System.currentTimeMillis(),
+                    ),
+                )
+                ImportResult.Done(id, null)
+            } catch (e: Throwable) {
+                folder.deleteRecursively()
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                ImportResult.Failed("$name: ${explain(e)}")
+            }
+        }
+        _import.value = null
+        results.send(result)
+    }
+
+    private fun chaptersOf(f: Recorded, file: File, number: Int, count: Int): List<Triple<String, Long, Long>> {
+        val marks = AudioChapters.read(file).filter { it.startMs < f.tags.durationMs - 500 }
+        if (marks.size < 2) return listOf(Triple(f.tags.title.takeIf { count > 1 && it != f.tags.album } ?: if (count > 1) bookName(f.name) else "Înregistrarea", 0L, f.tags.durationMs))
+        // What comes before the first mark must not be lost.
+        val all = if (marks[0].startMs > 1_000) listOf(AudioMark("Început", 0)) + marks else listOf(marks[0].copy(startMs = 0)) + marks.drop(1)
+        return all.mapIndexed { i, m -> Triple(m.title.ifBlank { "Capitolul ${i + 1}" }, m.startMs, all.getOrNull(i + 1)?.startMs ?: f.tags.durationMs) }
+    }
+
+    private fun copy(uri: Uri, file: File, digest: MessageDigest) {
+        val input = context.contentResolver.openInputStream(uri) ?: throw UnreadableBookException("No stream")
+        input.use { i ->
+            file.outputStream().use { o ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = i.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                    o.write(buffer, 0, n)
+                }
+            }
+        }
+    }
+
+    private fun bookName(name: String) = name.substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { "Carte fără titlu" }
 
     /** Text shared from another app becomes a book of its own. */
     fun importText(title: String?, text: String) = scope.launch {
@@ -168,18 +271,7 @@ class Library(
                 dir.mkdirs()
                 val file = File(dir, "source")
                 val digest = MessageDigest.getInstance("SHA-256")
-                val input = context.contentResolver.openInputStream(uri) ?: throw UnreadableBookException("No stream")
-                input.use { i ->
-                    file.outputStream().use { o ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = i.read(buffer)
-                            if (n < 0) break
-                            digest.update(buffer, 0, n)
-                            o.write(buffer, 0, n)
-                        }
-                    }
-                }
+                copy(uri, file, digest)
                 val fingerprint = digest.digest().joinToString("") { "%02x".format(it) }
                 db.books().byFingerprint(fingerprint)?.let {
                     dir.deleteRecursively()
@@ -199,19 +291,19 @@ class Library(
         results.send(result)
     }
 
-    private fun explain(e: Throwable) = when (e) {
+    private fun explain(e: Throwable) = if (e is IOException && context.filesDir.usableSpace < 50L * 1024 * 1024) "nu mai este loc pe telefon." else when (e) {
         is ProtectedBookException -> "cartea este protejată (DRM) și nu poate fi deschisă în altă aplicație."
         is InvalidPasswordException -> "PDF-ul are parolă. Salvează o copie fără parolă și încearcă din nou."
         is MobiException -> "formatul Kindle/MOBI nu este acceptat. Convertește cartea în EPUB, de exemplu cu programul Calibre."
         is OutOfMemoryError -> "fișierul este prea mare pentru memoria telefonului."
-        else -> "nu am putut citi fișierul. Aplicația acceptă EPUB, PDF, DOCX și TXT."
+        else -> "nu am putut citi fișierul. Aplicația acceptă EPUB, PDF, DOCX, TXT, MP3 și M4B."
     }
 
     private class MobiException : Exception()
 
     private fun parse(id: String, file: File, name: String, fingerprint: String): Book {
         val dir = dir(id)
-        val fallback = name.substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { "Carte fără titlu" }
+        val fallback = bookName(name)
         val format = detect(file, name)
         var hasText = true
         var picturePages = 0
@@ -223,6 +315,7 @@ class Library(
             }.parse()
             BookFormat.DOCX -> DocxParser.parse(file, fallback)
             BookFormat.TXT -> TxtParser.parse(file, fallback)
+            BookFormat.AUDIO -> throw UnreadableBookException("A recording has no text")
             BookFormat.PDF -> {
                 val raw = PdfExtractor.read(context, file) { _import.value = ImportProgress(name, it) }
                 val cleaner = PdfCleaner(raw.pages, raw.outline)
@@ -456,11 +549,14 @@ class Library(
     suspend fun backup(): Backup {
         val notes = db.notes().all().first().groupBy { it.bookId }
         val days = db.days().all().first().groupBy { it.bookId }
+        val names = collections.first().associate { it.id to it.name }
+        val shelves = collectionBooks.first().groupBy({ it.bookId }, { names[it.collectionId] })
         return Backup(
             Backup.APP, Backup.VERSION, System.currentTimeMillis(),
             db.books().all().first().map { b ->
                 BackupBook(
                     b.fingerprint, b.title, b.author, b.position, b.openedAt, b.finishedAt, b.hasText, b.goalDeadline, b.goalMinutes,
+                    b.favorite, b.speed, shelves[b.id].orEmpty().filterNotNull(),
                     notes[b.id].orEmpty().map { BackupNote(it.kind.name, it.chapter, it.block, it.start, it.endBlock, it.end, it.quote, it.text, it.color, it.createdAt) },
                     days[b.id].orEmpty().map { BackupDay(it.day, it.readChars, it.heardChars) },
                 )
@@ -485,6 +581,9 @@ class Library(
                 db.days().begin(DayLog(d.day, book.id))
                 db.days().raise(d.day, book.id, d.read, d.heard)
             }
+            if (saved.favorite) setFavorite(book.id, true)
+            if (book.speed == null && saved.speed != null) setSpeed(book.id, saved.speed)
+            saved.collections.filter { it.isNotBlank() }.forEach { setInCollection(collection(it), book.id, true) }
             if (book.goal == null) db.books().setGoal(book.id, saved.goalDeadline, saved.goalMinutes)
             if (book.finishedAt == null && saved.finishedAt != null) db.books().finish(book.id, saved.finishedAt)
             val at = saved.openedAt
@@ -512,5 +611,26 @@ class Library(
 
     // endregion
 
-    private companion object { const val MAX_STEP = 5_000L }
+    // region Shelves
+
+    suspend fun setFavorite(id: String, favorite: Boolean) = db.books().setFavorite(id, favorite)
+    suspend fun setSpeed(id: String, speed: Float?) = db.books().setSpeed(id, speed)
+
+    /** Makes a collection, or finds the one with the same name. */
+    suspend fun collection(name: String): Long =
+        db.collections().all().first().firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.id ?: db.collections().insert(Collection(name = name.trim()))
+    suspend fun rename(collection: Collection, name: String) = db.collections().update(collection.copy(name = name.trim()))
+    suspend fun delete(collection: Collection) = db.collections().delete(collection)
+    suspend fun setInCollection(collectionId: Long, bookId: String, inside: Boolean) =
+        CollectionBook(collectionId, bookId).let { if (inside) db.collections().add(it) else db.collections().remove(it) }
+
+    // endregion
+
+    private companion object {
+        const val MAX_STEP = 5_000L
+        /** A single file this long is a book rather than a chapter. */
+        const val WHOLE_BOOK_MS = 90 * 60_000L
+        val recordingName = Regex("\\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|aax?)$", RegexOption.IGNORE_CASE)
+        val protectedName = Regex("\\.aax?$", RegexOption.IGNORE_CASE)
+    }
 }

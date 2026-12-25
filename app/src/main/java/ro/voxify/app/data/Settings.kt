@@ -24,9 +24,13 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import ro.voxify.core.Position
 
 enum class Appearance { SYSTEM, LIGHT, DARK }
 enum class Paper { AUTO, WHITE, SEPIA, NIGHT }
+enum class BookSort { RECENT, ADDED, TITLE, AUTHOR, PROGRESS }
+/** The voice was stopped by the sleep timer; [from] is where the timer was set, the last place surely heard. */
+data class Slept(val bookId: String, val from: Position)
 enum class ReaderFont { LITERATA, ATKINSON, SYSTEM }
 
 data class Settings(
@@ -47,6 +51,9 @@ data class Settings(
     val reminderAt: Int? = null,
     /** Words as written, and as they should be said. */
     val pronunciations: Map<String, String> = emptyMap(),
+    val skipSeconds: Int = 15,
+    val sort: BookSort = BookSort.RECENT,
+    val slept: Slept? = null,
 )
 
 private val Context.store by preferencesDataStore("settings")
@@ -73,6 +80,9 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val spacing = floatPreferencesKey("spacing")
         val reminder = intPreferencesKey("reminder")
         val words = stringPreferencesKey("pronunciations")
+        val skip = intPreferencesKey("skip_seconds")
+        val sort = stringPreferencesKey("sort")
+        val slept = stringPreferencesKey("slept")
     }
 
     val flow: Flow<Settings> = context.store.data.map(::read)
@@ -98,6 +108,9 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             lineSpacing = p[K.spacing] ?: d.lineSpacing,
             reminderAt = p[K.reminder],
             pronunciations = p[K.words]?.let { runCatching { Json.decodeFromString(wordList, it) }.getOrNull() } ?: d.pronunciations,
+            skipSeconds = p[K.skip] ?: d.skipSeconds,
+            sort = p[K.sort]?.let(BookSort::valueOf) ?: d.sort,
+            slept = p[K.slept]?.split('|')?.takeIf { it.size == 4 }?.let { Slept(it[0], Position(it[1].toInt(), it[2].toInt(), it[3].toInt())) },
         )
     }
 
@@ -114,6 +127,9 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             p[K.font] = s.font.name
             p[K.size] = s.textSize
             p[K.spacing] = s.lineSpacing
+            p[K.skip] = s.skipSeconds
+            p[K.sort] = s.sort.name
+            s.slept.let { if (it == null) p.remove(K.slept) else p[K.slept] = "${it.bookId}|${it.from.chapter}|${it.from.block}|${it.from.offset}" }
             p[K.words] = Json.encodeToString(wordList, s.pronunciations)
             if (s.reminderAt == null) p.remove(K.reminder) else p[K.reminder] = s.reminderAt
         }

@@ -30,6 +30,8 @@ object System {
 
 class InterruptedException : Exception()
 
+fun Throwable.initCause(cause: Throwable): Throwable = also { it.addSuppressed(cause) }
+
 /** Tests name classes the way Java does. */
 val <T : Any> kotlin.reflect.KClass<T>.java: kotlin.reflect.KClass<T> get() = this
 

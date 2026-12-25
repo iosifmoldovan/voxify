@@ -13,6 +13,7 @@ import okio.SYSTEM
 import okio.buffer
 
 typealias IOException = okio.IOException
+fun IOException(cause: Throwable): IOException = IOException(cause.message, cause)
 typealias Closeable = AutoCloseable
 open class InterruptedIOException(message: String? = null) : IOException(message)
 open class FileNotFoundException(message: String? = null) : IOException(message)

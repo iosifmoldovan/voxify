@@ -32,6 +32,16 @@ val File.nameWithoutExtension: String get() = name.substringBeforeLast('.')
 val File.extension: String get() = name.substringAfterLast('.', "")
 fun File.resolve(relative: String) = File(this, relative)
 
+class BufferedReader(private val from: InputStream) : AutoCloseable {
+    fun readLine(): String? {
+        val out = okio.Buffer()
+        while (true) { val c = from.read(); if (c < 0) { if (out.size == 0L) return null; break }; if (c == 10) break; out.writeByte(c) }
+        return out.readUtf8().removeSuffix("\r")
+    }
+    override fun close() = from.close()
+}
+fun InputStream.bufferedReader() = BufferedReader(this)
+
 fun ByteArray.inputStream() = ByteArrayInputStream(this)
 fun InputStream.readBytes(): ByteArray = okio.Buffer().also { out ->
     val part = ByteArray(16 * 1024)

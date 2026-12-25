@@ -7,3 +7,5 @@ fun <K, V : Any> MutableMap<K, V>.merge(key: K, value: V, join: (V, V) -> V?): V
     if (new == null) remove(key) else this[key] = new
     return new
 }
+
+fun <K, V> Map<K, V>.toSortedMap(order: Comparator<in K>): Map<K, V> = entries.sortedWith { a, b -> order.compare(a.key, b.key) }.associate { it.key to it.value }

@@ -40,7 +40,7 @@ class Bitmap(val skia: org.jetbrains.skia.Bitmap) {
         fun createBitmap(from: Bitmap, x: Int, y: Int, width: Int, height: Int) = cut(from, Rect.makeXYWH(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat()), width, height)
         /** Pictures are turned upright when they are chosen, so there is nothing left to do here. */
         fun createBitmap(from: Bitmap, x: Int, y: Int, width: Int, height: Int, m: Matrix?, filter: Boolean) = createBitmap(from, x, y, width, height)
-        fun createScaledBitmap(from: Bitmap, width: Int, height: Int, filter: Boolean) = cut(from, Rect.makeWH(from.width.toFloat(), from.height.toFloat()), width, height)
+        fun createScaledBitmap(from: Bitmap?, width: Int, height: Int, filter: Boolean) = cut(from!!, Rect.makeWH(from.width.toFloat(), from.height.toFloat()), width, height)
         internal fun cut(from: Bitmap, part: Rect, width: Int, height: Int) = cut(Image.makeFromBitmap(from.skia), part, width, height)
         internal fun cut(from: Image, part: Rect, width: Int, height: Int) = createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Config.ARGB_8888).also {
             Canvas(it.skia).drawImageRect(from, part, Rect.makeWH(it.width.toFloat(), it.height.toFloat()), SamplingMode.MITCHELL, null, true)

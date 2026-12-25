@@ -8,6 +8,7 @@ import java.io.File
 import kotlinx.cinterop.useContents
 import okhttp3.toBytes
 import okhttp3.toData
+import platform.AVFoundation.metadataItemsFromArray
 import platform.AVFoundation.AVMetadataCommonIdentifierAlbumName
 import platform.AVFoundation.AVMetadataCommonIdentifierArtist
 import platform.AVFoundation.AVMetadataCommonIdentifierArtwork

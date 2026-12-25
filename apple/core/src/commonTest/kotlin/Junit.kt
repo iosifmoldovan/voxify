@@ -4,6 +4,8 @@ typealias Test = kotlin.test.Test
 
 object Assert {
     fun assertEquals(a: Any?, b: Any?) = kotlin.test.assertEquals(a, b)
+    /** Whole numbers of different sizes are the same number to JUnit. */
+    fun assertEquals(a: Long, b: Long) = kotlin.test.assertEquals(a, b)
     fun assertEquals(message: String, a: Any?, b: Any?) = kotlin.test.assertEquals(a, b, message)
     fun assertEquals(a: Float, b: Float, near: Float) = kotlin.test.assertEquals(a, b, near)
     fun assertEquals(a: Double, b: Double, near: Double) = kotlin.test.assertEquals(a, b, near)

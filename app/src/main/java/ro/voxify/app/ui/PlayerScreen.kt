@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
@@ -131,7 +132,7 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
     }
 
     if (now != null) when (sheet) {
-        "chapters" -> openBook(now.bookId)?.let { ChapterSheet(it, now.chapter, { sheet = null }) { c -> sheet = null; app.player.goToChapter(c) } }
+        "chapters" -> openBook(now.bookId)?.let { ChapterSheet(it, now.chapter, { sheet = null }) { at -> sheet = null; if (at.block == 0) app.player.goToChapter(at.chapter) else app.scope.launch { app.db.books().get(now.bookId)?.let { app.player.play(it, at) } } } }
         "speed" -> Choices(
             "Viteza acestei cărți", speeds.map { it to speedLabel(it) }, now.speed, { sheet = null },
             footer = {
@@ -263,6 +264,7 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
                 app.scope.launch { app.library.addNote(Note(bookId = now.bookId, kind = NoteKind.BOOKMARK, chapter = now.chapter, block = now.segment.block, start = now.segment.start, endBlock = now.segment.block, end = now.segment.end, quote = now.sentence.ifBlank { "${now.chapterTitle}, la ${clock(now.elapsedMs)}" }, createdAt = System.currentTimeMillis())) }
                 message(if (now.recorded) "Am pus un semn aici. Îl găsești în Notițe." else "Am salvat fraza în Notițe.")
             }
+            VoiceNoteTool(now) { label, click -> Tool(Icons.Rounded.Mic, label, onClick = click) }
             if (!now.recorded) Tool(Icons.AutoMirrored.Rounded.MenuBook, "Citește", onClick = onRead)
         }
     }

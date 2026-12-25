@@ -87,6 +87,8 @@ data class Note(
     /** Separated by commas. */
     @ColumnInfo(defaultValue = "") val tags: String = "",
     @ColumnInfo(defaultValue = "0") val updatedAt: Long = createdAt,
+    /** The recording of a spoken note, on this device only. */
+    @ColumnInfo(defaultValue = "") val audio: String = "",
 ) {
     val position get() = Position(chapter, block, start)
     val mark get() = MarkStyle.entries.getOrElse(style) { MarkStyle.MARKER }
@@ -182,6 +184,9 @@ interface NoteDao {
     @Insert suspend fun insert(note: Note): Long
     @Update suspend fun update(note: Note)
     @Delete suspend fun delete(note: Note)
+    /** Writes down a spoken note, unless somebody has written something there meanwhile. */
+    @Query("UPDATE notes SET text = :text, updatedAt = :at WHERE id = :id AND text = ''") suspend fun fill(id: Long, text: String, at: Long)
+    @Query("SELECT audio FROM notes WHERE audio != ''") suspend fun recordings(): List<String>
     /** Notes from before they had a name of their own get one that comes out the same on every device. */
     @Query("UPDATE notes SET uid = (SELECT fingerprint FROM books WHERE books.id = notes.bookId) || '-' || createdAt || '-' || start || '-' || end, updatedAt = createdAt WHERE uid = ''")
     suspend fun nameOld()
@@ -249,8 +254,8 @@ interface DayDao {
 }
 
 @Database(
-    entities = [Book::class, Note::class, DayLog::class, Collection::class, CollectionBook::class, PageInk::class, Notebook::class, Sheet::class, Gone::class], version = 3,
-    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3)],
+    entities = [Book::class, Note::class, DayLog::class, Collection::class, CollectionBook::class, PageInk::class, Notebook::class, Sheet::class, Gone::class], version = 4,
+    autoMigrations = [AutoMigration(1, 2), AutoMigration(2, 3), AutoMigration(3, 4)],
 )
 abstract class VoxifyDb : RoomDatabase() {
     abstract fun books(): BookDao

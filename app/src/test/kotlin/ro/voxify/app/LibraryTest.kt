@@ -1,5 +1,7 @@
 package ro.voxify.app
 
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import ro.voxify.app.data.Notebook
 import ro.voxify.app.data.PageInk
 import ro.voxify.app.data.Sheet
@@ -111,12 +113,21 @@ class LibraryTest {
         assertTrue(world.run { world.library.open(book.id)!! }.content.chapters[0].blocks.all { it.readAloud == false })
     }
 
-    @Test fun `shared text becomes a book and a lone link does not`() {
+    @Test fun `shared text and the article behind a link become books`() {
         world.library.importText("Un articol: bun?", "Prima propoziție a articolului.\n\nA doua propoziție vine după ea.")
         val done = world.run { world.library.importResults.first() } as ImportResult.Done
         assertEquals("Un articol bun", world.run { world.db.books().get(done.bookId)!! }.title)
-        world.library.importText(null, "https://exemplu.ro/articol")
-        assertTrue(world.run { world.library.importResults.first() } is ImportResult.Failed)
+        val sentence = "Acesta este un paragraf dintr-un articol, destul de lung, cu virgule și cu diacritice. "
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/html; charset=utf-8").body("<html lang=ro><head><title>Știrea zilei</title></head><body><article><h1>Știrea zilei</h1><p>${sentence.repeat(4)}</p><p>${sentence.repeat(4)}</p></article></body></html>").build())
+            server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/html").body("<html><body><p>Intră în cont.</p></body></html>").build())
+            server.start()
+            world.library.importText("Știrea zilei", server.url("/stire").toString())
+            val article = world.run { world.library.importResults.first() } as ImportResult.Done
+            assertEquals("Știrea zilei", world.run { world.db.books().get(article.bookId)!! }.title)
+            world.library.importText(null, server.url("/cont").toString())
+            assertTrue(world.run { world.library.importResults.first() } is ImportResult.Failed)
+        }
     }
 
     @Test fun `big endian text is not taken for a binary file`() {

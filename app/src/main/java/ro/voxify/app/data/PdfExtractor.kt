@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.font.PDSimpleFont
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDResources
@@ -125,10 +126,23 @@ object PdfExtractor {
         }
 
         override fun processPage(page: PDPage) = super.processPage(QuickPage(page))
-        override fun writeString(text: String, positions: List<TextPosition>) { glyphs += positions }
+        override fun writeString(text: String, positions: List<TextPosition>) {
+            // Where a word may be divided some programs leave a space that the next letter is printed over.
+            positions.forEachIndexed { i, g ->
+                val next = positions.getOrNull(i + 1)
+                if (g.unicode != " " || next == null || next.xDirAdj - g.xDirAdj > g.widthDirAdj * 0.3f || next.xDirAdj < g.xDirAdj - g.widthDirAdj) glyphs += g
+            }
+        }
         override fun writeWordSeparator() { glyphs += null }
         override fun writeLineSeparator() = flushLine()
         override fun writeParagraphSeparator() = flushLine()
+
+        /** Letters that a font has under a name of its own, such as "uni021B" for ț, arrive as control characters. */
+        private fun letter(g: TextPosition): String {
+            if (g.unicode.length != 1 || g.unicode[0] >= ' ') return g.unicode
+            val name = (g.font as? PDSimpleFont)?.encoding?.getName(g.characterCodes.firstOrNull() ?: return g.unicode).orEmpty()
+            return name.removePrefix("uni").takeIf { name.startsWith("uni") && it.length in 3..4 }?.toIntOrNull(16)?.toChar()?.toString() ?: g.unicode
+        }
 
         private fun flushLine() {
             val real = glyphs.filterNotNull().filter { !it.unicode.isNullOrBlank() }
@@ -137,13 +151,24 @@ object PdfExtractor {
                 val y = real.filter { it.fontSizeInPt >= size - 0.6f }.maxOf { it.yDirAdj }
                 // Raised small digits are note references, not part of the sentence.
                 fun isNoteMark(p: TextPosition) = p.fontSizeInPt < size * 0.8f && p.yDirAdj < y - size * 0.12f && p.unicode.all { it.isDigit() || it in "*†‡,"  }
-                val text = buildString { glyphs.forEach { if (it == null) append(' ') else if (!isNoteMark(it)) append(it.unicode) } }
+                val text = buildString { glyphs.forEach { if (it == null) append(' ') else if (!isNoteMark(it)) append(letter(it)) } }
                 val bold = real.groupingBy { it.font }.eachCount().entries.sumOf { (font, n) -> if (font?.name.orEmpty().contains("bold", ignoreCase = true)) n else 0 } > real.size / 2
                 if (text.isNotBlank()) {
-                    out += PdfLine(text.replace(space, " ").trim(), real.minOf { it.xDirAdj }, real.maxOf { it.xDirAdj + it.widthDirAdj }, y, size, bold, edges(real.filter { !isNoteMark(it) }))
+                    out += PdfLine(text.replace(space, " ").trim(), real.minOf { it.xDirAdj }, real.maxOf { it.xDirAdj + it.widthDirAdj }, y, size, bold, edges(real.filter { !isNoteMark(it) }), tail(size, ::isNoteMark))
                 }
             }
             glyphs.clear()
+        }
+
+        private fun tail(size: Float, isNoteMark: (TextPosition) -> Boolean): Int? {
+            // Beside a large number the words themselves are the smaller print.
+            val largest = glyphs.firstOrNull { it != null && !it.unicode.isNullOrBlank() }?.fontSizeInPt?.coerceAtLeast(size) ?: size
+            var from = glyphs.size
+            while (from > 0 && glyphs[from - 1].let { it == null || it.unicode.isNullOrBlank() || it.fontSizeInPt < largest * 0.8f }) from--
+            val small = glyphs.drop(from).filterNotNull().filter { !it.unicode.isNullOrBlank() && !isNoteMark(it) }
+            if (from == 0 || small.size < 4) return null
+            val before = buildString { glyphs.take(from).forEach { if (it == null) append(' ') else if (!isNoteMark(it)) append(letter(it)) } }
+            return before.replace(space, " ").trim().length
         }
 
         /** One glyph may stand for several letters, such as "fi". */

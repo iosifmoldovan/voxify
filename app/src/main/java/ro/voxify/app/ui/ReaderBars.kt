@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Draw
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Spellcheck
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VoiceOverOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,6 +97,7 @@ import ro.voxify.app.data.PageTurn
 import ro.voxify.app.data.Paper
 import ro.voxify.app.data.ReaderFont
 import ro.voxify.app.data.Settings
+import ro.voxify.core.Position
 import ro.voxify.core.BookSearch
 import ro.voxify.core.Found
 
@@ -120,7 +124,9 @@ fun ReaderWait(nav: NavHostController, problem: String?, action: @Composable () 
 }
 
 class SelectionActions(
-    val onClose: () -> Unit, val onColor: (Int, MarkStyle) -> Unit, val onNote: () -> Unit, val onClip: () -> Unit, val onCorrect: (() -> Unit)?, val onCopy: () -> Unit, val onListen: () -> Unit, val onSilence: (() -> Unit)?,
+    val onClose: () -> Unit, val onColor: (Int, MarkStyle) -> Unit, val onNote: () -> Unit, val onClip: () -> Unit, val onCorrect: (() -> Unit)?, val onCopy: () -> Unit, val onListen: () -> Unit, val onSilence: (() -> Unit)?, val onMeaning: () -> Unit,
+    /** Explains the passage with the reader's AI; null when none is chosen. */
+    val onExplain: (() -> Unit)? = null,
 )
 
 @Composable
@@ -136,6 +142,8 @@ fun SelectionBar(settings: Settings, silenced: Boolean, actions: SelectionAction
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 MarkStyle.entries.forEach { m -> StyleButton(m, m == style) { keep { it.copy(lastMark = m.ordinal) } } }
                 Spacer(Modifier.width(8.dp))
+                IconButton(actions.onMeaning) { Icon(Icons.Rounded.Translate, "Definiție și traducere") }
+                actions.onExplain?.let { IconButton(it) { Icon(Icons.Rounded.AutoAwesome, "Explică pasajul") } }
                 IconButton(actions.onNote) { Icon(Icons.Rounded.EditNote, "Scrie o notiță") }
                 IconButton(actions.onClip) { Icon(Icons.Rounded.Draw, "Pune în caiet") }
                 IconButton(actions.onCopy) { Icon(Icons.Rounded.ContentCopy, "Copiază") }
@@ -167,10 +175,10 @@ private fun ColorButton(index: Int, label: String, onClick: () -> Unit) =
     }
 
 @Composable
-fun ChapterSheet(open: OpenBook, current: Int, onClose: () -> Unit, onPick: (Int) -> Unit) = ModalBottomSheet(onClose) {
+fun ChapterSheet(open: OpenBook, current: Int, onClose: () -> Unit, onPick: (Position) -> Unit) = if (open.content.bible != null) BibleSheet(open.content, current, onClose, onPick) else ModalBottomSheet(onClose) {
     LazyColumn(state = rememberLazyListState((current - 2).coerceAtLeast(0)), contentPadding = PaddingValues(bottom = 24.dp)) {
         itemsIndexed(open.content.chapters) { i, c ->
-            Row(Modifier.fillMaxWidth().clickable { onPick(i) }.padding(horizontal = 24.dp, vertical = 14.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { onPick(Position(i)) }.padding(horizontal = 24.dp, vertical = 14.dp)) {
                 Text(c.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = if (i == current) FontWeight.Bold else null, color = if (i == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 Text(open.index.chapterLength(i).let { if (it == 0L) "sărit" else duration(minutesOf(it)) }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -275,5 +283,15 @@ fun TextSheet(settings: Settings, pages: Boolean, onClose: () -> Unit) {
                 papers.forEach { (p, label) -> FilterChip(settings.paper == p, { set { it.copy(paper = p) } }, { Text(label) }) }
             }
         }
+    }
+}
+
+/** The less used buttons of a bar, behind one, where all of them would leave no room for the title. */
+@Composable
+fun MoreMenu(vararg items: Pair<String, () -> Unit>) = Box {
+    var shown by remember { mutableStateOf(false) }
+    IconButton({ shown = true }) { Icon(Icons.Rounded.MoreVert, "Mai multe") }
+    androidx.compose.material3.DropdownMenu(shown, { shown = false }) {
+        items.forEach { (label, action) -> androidx.compose.material3.DropdownMenuItem({ Text(label) }, { shown = false; action() }) }
     }
 }

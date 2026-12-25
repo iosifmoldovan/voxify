@@ -27,6 +27,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import ro.voxify.core.Article
 import ro.voxify.core.AudioChapters
 import ro.voxify.core.AudioMark
 import ro.voxify.core.AudioTrack
@@ -40,6 +41,7 @@ import ro.voxify.core.BackupPageInk
 import ro.voxify.core.BackupSheet
 import ro.voxify.core.Ink
 import ro.voxify.core.InkPicture
+import ro.voxify.core.Bible
 import ro.voxify.core.Block
 import ro.voxify.core.BlockKind
 import ro.voxify.core.BookContent
@@ -112,6 +114,8 @@ class Library(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, OpenBook>) = size > 2
     }
     private val backupLock = Mutex()
+    private val pages = WebPages()
+    val voice = VoiceNotes(context)
     private val shareLock = Mutex()
 
     val books = db.books().all()
@@ -254,10 +258,8 @@ class Library(
     /** Text shared from another app becomes a book of its own. */
     fun importText(title: String?, text: String) = scope.launch {
         val clean = text.trim()
-        if (clean.isEmpty() || clean.none { it.isWhitespace() } && "://" in clean) {
-            results.send(ImportResult.Failed("Am primit doar un link, nu un text. Partajează textul articolului sau un fișier."))
-            return@launch
-        }
+        if (clean.isEmpty()) return@launch
+        Article.link(clean)?.let { importPage(it); return@launch }
         val name = (title?.takeIf { it.isNotBlank() } ?: clean.lineSequence().first()).replace(Regex("[^\\p{L}\\p{N} ,_-]+"), " ").trim().take(60).trim().ifEmpty { "Text partajat" }
         tidying.join()
         val folder = File(context.cacheDir, "shared-${UUID.randomUUID()}")
@@ -269,7 +271,30 @@ class Library(
         }
     }
 
-    private suspend fun importOne(uri: Uri) {
+    /** An article from the web, or the file behind a link. */
+    private suspend fun importPage(url: String) {
+        tidying.join()
+        _import.value = ImportProgress("Articolul", null)
+        val folder = File(context.cacheDir, "page-${UUID.randomUUID()}")
+        try {
+            val file = withContext(Dispatchers.IO) { folder.mkdirs(); pages.fetch(url, folder) }
+            importOne(Uri.fromFile(file), "Articolul este în bibliotecă.")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            results.send(ImportResult.Failed(if (e is WebPages.NoArticle) "Nu am găsit un articol pe pagina aceasta. Poate cere abonament sau cont." else "Pagina nu a putut fi deschisă. Verifică internetul și încearcă din nou."))
+        } finally {
+            _import.value = null
+            withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
+        }
+    }
+
+    /** The Bible among the books, if there is one. References in all books lead to it. */
+    val bibleId = MutableStateFlow<String?>(null)
+    private fun findBible() { bibleId.value = root.listFiles()?.filter { File(it, BIBLE).exists() && File(it, "content.json").exists() }?.maxByOrNull { it.lastModified() }?.name }
+    init { scope.launch(Dispatchers.IO) { tidying.join(); findBible() } }
+
+    private suspend fun importOne(uri: Uri, done: String? = null) {
         val name = displayName(uri)
         _import.value = ImportProgress(name, null)
         val id = UUID.randomUUID().toString()
@@ -287,7 +312,7 @@ class Library(
                 }
                 val book = parse(id, file, name, fingerprint)
                 db.books().insert(book)
-                ImportResult.Done(id, if (book.hasText) null else "PDF-ul conține poze ale paginilor. Recunosc textul acum; între timp îl poți citi, iar la final îl poți și asculta.")
+                ImportResult.Done(id, if (File(dir, BIBLE).exists()) bibleNote(File(dir, BIBLE).readText()) else if (book.hasText) done else "PDF-ul conține poze ale paginilor. Recunosc textul acum; între timp îl poți citi, iar la final îl poți și asculta.")
             } catch (e: Throwable) {
                 dir.deleteRecursively()
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -295,9 +320,13 @@ class Library(
             }
         }
         _import.value = null
+        if (result is ImportResult.Done) withContext(Dispatchers.IO) { findBible() }
         if (result is ImportResult.Done && db.books().get(result.bookId)?.let { !it.hasText || it.picturePages > 0 } == true) onScanned(result.bookId)
         results.send(result)
     }
+
+    private fun bibleNote(missing: String) = "Biblia este gata: 66 de cărți, pe versete. Trimiterile din toate cărțile duc acum la ea." +
+        if (missing.isEmpty()) "" else " În PDF nu am găsit numărul pentru: ${missing.split(", ").let { if (it.size > 6) it.take(6).joinToString(", ") + " și încă ${it.size - 6}" else it.joinToString(", ") }}."
 
     private fun explain(e: Throwable) = if (e is IOException && context.filesDir.usableSpace < 50L * 1024 * 1024) "nu mai este loc pe telefon." else when (e) {
         is ProtectedBookException -> "cartea este protejată (DRM) și nu poate fi deschisă în altă aplicație."
@@ -324,8 +353,13 @@ class Library(
             BookFormat.DOCX -> DocxParser.parse(file, fallback)
             BookFormat.TXT -> TxtParser.parse(file, fallback)
             BookFormat.AUDIO -> throw UnreadableBookException("A recording has no text")
-            BookFormat.PDF -> {
+            BookFormat.PDF -> run {
                 val raw = PdfExtractor.read(context, file) { _import.value = ImportProgress(name, it) }
+                val bible = if (Bible.isBible(raw.pages)) Bible.read(raw.pages, "Biblia", if (raw.pages.take(4).any { p -> p.lines.any { "Cornilescu" in it.text } }) "Dumitru Cornilescu" else raw.author) else null
+                if (bible != null) {
+                    File(dir, BIBLE).writeText(bible.missing.joinToString(", ") { it.label })
+                    return@run ro.voxify.core.ParsedBook(bible.content, null)
+                }
                 val cleaner = PdfCleaner(raw.pages, raw.outline)
                 hasText = cleaner.hasText
                 if (hasText && raw.pictures.isNotEmpty()) {
@@ -545,7 +579,7 @@ class Library(
     suspend fun delete(book: Book) {
         db.books().delete(book)
         loadLock.withLock { opened.remove(book.id) }
-        withContext(Dispatchers.IO) { dir(book.id).deleteRecursively() }
+        withContext(Dispatchers.IO) { dir(book.id).deleteRecursively(); findBible() }
     }
 
     suspend fun addNote(note: Note) = db.notes().insert(note)
@@ -553,8 +587,19 @@ class Library(
     suspend fun deleteNote(note: Note) {
         db.ink().put(Gone(note.uid, System.currentTimeMillis()))
         db.notes().delete(note)
+        if (note.audio.isNotEmpty()) withContext(Dispatchers.IO) { voice.file(note.audio).delete() }
     }
-    private val naming = scope.launch { db.notes().nameOld() }
+    /** Keeps a spoken note at once and writes down its words when they are known. Returns whether they are. */
+    suspend fun addSpoken(note: Note): Boolean {
+        val id = db.notes().insert(note)
+        val words = voice.words(note.audio) ?: return false
+        db.notes().fill(id, words.replaceFirstChar { it.uppercase() }, System.currentTimeMillis())
+        return true
+    }
+    private val naming = scope.launch {
+        db.notes().nameOld()
+        withContext(Dispatchers.IO) { voice.keepOnly(db.notes().recordings().toSet()) }
+    }
 
     // region Backup
 
@@ -613,7 +658,7 @@ class Library(
                 val changed = maxOf(n.updatedAt, n.createdAt)
                 val old = present[uid]
                 if (isGone(uid, changed) || (old != null && old.updatedAt >= changed)) continue
-                val note = Note(old?.id ?: 0, book.id, kind, n.chapter, n.block, n.start, n.endBlock, n.end, n.quote, n.text, n.color, n.createdAt, uid, n.style, n.tags, changed)
+                val note = Note(old?.id ?: 0, book.id, kind, n.chapter, n.block, n.start, n.endBlock, n.end, n.quote, n.text, n.color, n.createdAt, uid, n.style, n.tags, changed, old?.audio.orEmpty())
                 // The text may be divided differently here; the place of a note this device has stays as it is.
                 if (old != null) db.notes().update(note.copy(chapter = old.chapter, block = old.block, start = old.start, endBlock = old.endBlock, end = old.end)) else { db.notes().insert(note); notes++ }
             }
@@ -701,6 +746,8 @@ class Library(
 
     private companion object {
         const val MAX_STEP = 5_000L
+        /** Marks the folder of a Bible; it holds the verses that were not found. */
+        const val BIBLE = "bible.txt"
         /** A single file this long is a book rather than a chapter. */
         const val WHOLE_BOOK_MS = 90 * 60_000L
         val recordingName = Regex("\\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|aax?)$", RegexOption.IGNORE_CASE)

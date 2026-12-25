@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import ro.voxify.app.ai.AiService
+import ro.voxify.app.ai.Assistant
+import ro.voxify.app.ai.ChatGptAccount
 import ro.voxify.core.Position
 
 enum class Appearance { SYSTEM, LIGHT, DARK }
@@ -68,7 +71,15 @@ data class Settings(
     /** The file in which devices meet, for example in Google Drive. */
     val syncFile: String? = null,
     val syncedAt: Long = 0,
-)
+    /** Whose account answers questions about books, and with which model; empty for the first of the account. */
+    val ai: AiService = AiService.NONE,
+    val aiModel: String = "",
+    /** Which secrets are kept, by name. */
+    val secrets: Set<String> = emptySet(),
+) {
+    /** True when questions can be asked. */
+    val hasAi get() = when (ai) { AiService.NONE -> false; AiService.CLAUDE_APP -> true; AiService.CHATGPT -> ChatGptAccount.ACCOUNT in secrets; AiService.OPENAI_KEY -> Assistant.OPENAI in secrets; AiService.CLAUDE_KEY -> Assistant.CLAUDE in secrets }
+}
 
 private val Context.store by preferencesDataStore("settings")
 
@@ -105,6 +116,9 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val tools = stringPreferencesKey("ink_tools")
         val sync = stringPreferencesKey("sync_file")
         val synced = longPreferencesKey("synced_at")
+        val ai = stringPreferencesKey("ai_service")
+        val aiModel = stringPreferencesKey("ai_model")
+        fun secret(name: String) = stringPreferencesKey("secret_$name")
     }
 
     val flow: Flow<Settings> = context.store.data.map(::read)
@@ -141,6 +155,9 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             tools = p[K.tools] ?: d.tools,
             syncFile = p[K.sync],
             syncedAt = p[K.synced] ?: d.syncedAt,
+            ai = AiService.entries.firstOrNull { it.name == p[K.ai] } ?: d.ai,
+            aiModel = p[K.aiModel] ?: d.aiModel,
+            secrets = listOf(ChatGptAccount.ACCOUNT, Assistant.OPENAI, Assistant.CLAUDE).filter { !p[K.secret(it)].isNullOrEmpty() }.toSet(),
         )
     }
 
@@ -167,6 +184,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             p[K.tools] = s.tools
             s.syncFile.let { if (it == null) p.remove(K.sync) else p[K.sync] = it }
             p[K.synced] = s.syncedAt
+            p[K.ai] = s.ai.name
+            p[K.aiModel] = s.aiModel
             s.slept.let { if (it == null) p.remove(K.slept) else p[K.slept] = "${it.bookId}|${it.from.chapter}|${it.from.block}|${it.from.offset}" }
             p[K.words] = Json.encodeToString(wordList, s.pronunciations)
             if (s.reminderAt == null) p.remove(K.reminder) else p[K.reminder] = s.reminderAt
@@ -194,6 +213,10 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             if (value.isNullOrBlank()) p.remove(K.key) else p[K.key] = vault.seal(value.trim())
         }
     }
+
+    /** Keys and tokens of the reader's own accounts, encrypted like the Google key. They are never part of a backup. */
+    suspend fun setSecret(name: String, value: String?) { context.store.edit { p -> if (value.isNullOrBlank()) p.remove(K.secret(name)) else p[K.secret(name)] = vault.seal(value.trim()) } }
+    suspend fun secret(name: String): String? = context.store.data.first()[K.secret(name)]?.let(vault::open)
 
     suspend fun googleKey(): String? = context.store.data.first()[K.key]?.let(vault::open)
 }

@@ -42,7 +42,7 @@ class Handwriting(private val tag: String = "ro") {
     }.getOrNull()
 }
 
-private suspend fun <T> Task<T>.result(): T = suspendCancellableCoroutine { go ->
+internal suspend fun <T> Task<T>.result(): T = suspendCancellableCoroutine { go ->
     addOnSuccessListener { go.resume(it) }
     addOnFailureListener { go.resumeWithException(it) }
     addOnCanceledListener { go.cancel() }

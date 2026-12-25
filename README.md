@@ -13,6 +13,10 @@ The interface is in Romanian. Books can be in Romanian or English.
 - **Reading**: scrolled or in pages that are turned, two at a time on wide screens; fonts, sizes and paper colours. The original pages of a PDF can be shown without their white margins, with the sentence being spoken marked on them. Mistakes in the text can be corrected.
 - **Highlights and notes**: any words, chosen with a finger or drawn over with a pen, as marker, underline or strikethrough, in six colours that can be named, with notes and tags. The same highlight shows in the text and on the PDF page. Export to Word, Markdown, or a copy of the PDF with everything on it.
 - **Handwriting**: pen, pencil and marker that feel the pressure, erasers for whole strokes or parts, straightened shapes, a ruler, lasso, pictures and typed text, on PDF pages and in notebooks with blank, lined, squared or dotted sheets. The pen writes while the hand rests and a finger moves the page. Clippings from a book keep the way back to their place, and strokes remember what the voice was reading. Handwriting can be searched and turned into text on the device, after one download.
+- **Words and articles**: a selected word or passage is translated on the phone, or looked up in dexonline or Wiktionary. A web page shared to Voxify becomes a book.
+- **Bible**: a PDF of the Bible you own is recognised when it is added. Chapters are chosen by book, chapter and verse, and references in every other book open their verses. No Bible text comes with the app.
+- **Spoken notes**: say a thought while listening. The recording stays on the phone; its text is written by the phone's speech service (Android 13 or newer).
+- **Questions with your own AI**: summaries of chapters, passages explained and questions about the book, answered from its text with links to the passages. It uses the reader's ChatGPT plan, their own OpenAI or Claude key, or the Claude app. Only the passages needed for a question are sent, and nothing is sent until an account is chosen.
 - **Tablets**: side navigation, and the book beside its notebook.
 - **Backup and sync**: notes, notebooks, handwriting, progress and plans saved to a file and brought back, or kept the same on several devices through one file, for example in Google Drive. Books are matched by the content of their file and are not in it.
 - **Reading plan**: by finish date or minutes per day, with a daily reminder.
@@ -58,9 +62,13 @@ The app works at once with the phone's voice. For the natural voice, create a Go
 
 Google bills per character after a free monthly amount ([pricing](https://cloud.google.com/text-to-speech/pricing)). The app counts characters and stops at the monthly limit set in Settings; each passage is recorded once and kept with the book.
 
+## AI accounts
+
+The app has no AI key of its own. Keys and tokens are encrypted on the phone and are not included in backups. Signing in with ChatGPT follows OpenAI's [sign-in for open-source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source); before publishing the app to others, check with OpenAI that it may use it. Claude subscriptions cannot be used by other apps, so there Voxify takes an API key or hands the question to the Claude app.
+
 ## Structure
 
 - `core`: plain Kotlin with no Android code. Book parsing, text clean-up, what to say and how, and the reading plan. Kept separate so that an iPhone version could reuse it.
-- `app`: the Android app. `data` (storage, import), `voice` (Google and phone voices), `player` (playback), `work` (downloads, reminder), `ui` (Compose screens).
+- `app`: the Android app. `data` (storage, import), `voice` (Google and phone voices), `ai` (accounts and answers), `player` (playback), `work` (downloads, reminder), `ui` (Compose screens).
 
 Fonts and their licences are in `licenses`.

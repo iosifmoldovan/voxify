@@ -180,7 +180,7 @@ object Narration {
                 else -> Unit
             }
             var firstInBlock = true
-            for ((range, text) in Sentences.split(block.text).flatMap { speakable(speech, block.text, it, maxChars) }) {
+            for ((range, text) in Sentences.split(block.text).mapNotNull { r -> (maxOf(r.first, block.opening)..r.last).takeIf { !it.isEmpty() } }.flatMap { speakable(speech, block.text, it, maxChars) }) {
                 if (spoken.isNotEmpty() && spoken.length + text.length + 1 > limit()) flush(if (firstInBlock) PAUSE_PARAGRAPH else PAUSE_SENTENCE)
                 if (spoken.isNotEmpty()) spoken.append(if (firstInBlock) '\n' else ' ')
                 spoken.append(text)

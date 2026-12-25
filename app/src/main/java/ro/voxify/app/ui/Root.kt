@@ -78,7 +78,10 @@ private val tabs = listOf(
 )
 
 fun NavHostController.reader(id: String, at: Position? = null) =
-    navigate("read/$id" + (at?.let { "?at=${it.chapter}.${it.block}.${it.offset}" } ?: "")) { launchSingleTop = true }
+    navigate("read/$id" + (at?.let { "?at=${it.chapter}.${it.block}.${it.offset}" } ?: "")) {
+        // From one book to another, such as from a study to the Bible, the way back stays open.
+        launchSingleTop = currentBackStackEntry?.arguments?.getString("id") == id
+    }
 
 /** Opens a printed page of a book as it is, for what is written on it. */
 fun NavHostController.pages(id: String, page: Int) = navigate("read/$id?page=$page") { launchSingleTop = true }

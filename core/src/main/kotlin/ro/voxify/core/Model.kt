@@ -18,7 +18,12 @@ data class Block(
     val image: String? = null,
     /** The reader's own choice; wins over [skip] when set. */
     val readAloud: Boolean? = null,
+    /** In a Bible, the number of the verse, which also opens [text]. */
+    val verse: Int? = null,
 ) {
+    /** Where the words begin after the number of a verse. */
+    val opening: Int get() = if (verse == null) 0 else text.indexOf(' ') + 1
+
     val isSpoken: Boolean get() = kind != BlockKind.IMAGE && (readAloud ?: (skip == null))
 
     /** Page furniture is noise for the eye as well, unless the reader asked for it back. */
@@ -37,6 +42,8 @@ data class BookContent(
     val chapters: List<Chapter>,
     /** For a recorded audiobook, the recording of each chapter. Such a chapter has one empty paragraph. */
     val audio: List<AudioTrack>? = null,
+    /** In a Bible, the first chapter of each of its 66 books. */
+    val bible: List<Int>? = null,
 )
 
 /** A part of a recording; [endMs] is where the chapter ends in [file]. */

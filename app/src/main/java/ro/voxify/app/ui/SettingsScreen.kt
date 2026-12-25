@@ -214,6 +214,9 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
                 }
             }
 
+            SectionTitle("Rezumate și întrebări cu AI")
+            Card { AiSettings(settings) }
+
             SectionTitle("Telefon și tabletă")
             Card {
                 if (settings.syncFile == null) {

@@ -6,6 +6,7 @@ import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Draw
@@ -41,6 +42,7 @@ import ro.voxify.core.Ink
 import ro.voxify.core.InkStroke
 import ro.voxify.core.InkText
 import ro.voxify.core.Margins
+import ro.voxify.core.Passage
 import ro.voxify.core.PageWords
 import ro.voxify.core.Words
 import android.graphics.Bitmap
@@ -223,6 +225,7 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
     val voiceNow by rememberUpdatedState(voiceActive)
     var follow by rememberSaveable { mutableStateOf(true) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
+    val asking = rememberAsking(book.id)
     var hit by remember { mutableStateOf<Found?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -239,6 +242,9 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
     val readInk = rememberInkReader()
 
     var selection by remember { mutableStateOf<Selection?>(null) }
+    var meaning by rememberSaveable { mutableStateOf<String?>(null) }
+    var passage by remember { mutableStateOf<Passage?>(null) }
+    val hasBible = app.library.bibleId.collectAsStateWithLifecycle().value != null
     var noting by rememberSaveable(stateSaver = NoteSaver) { mutableStateOf<Note?>(null) }
     val notes by remember(book.id) { app.db.notes().of(book.id) }.collectAsStateWithLifecycle(emptyList())
     BackHandler(selection != null || writing) { if (selection != null) selection = null else writing = false }
@@ -366,6 +372,7 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
             }
             hit = null
             if (selection != null) selection = null else if (mark != null) noting = mark.note
+            else if (hasBible) wordAt(p)?.let { passageAt(open.content, it) }?.let { passage = it }
         },
         scrollBy = { list.dispatchRawDelta(it) }, fingerSelects = { !(writing && tools.finger) && book.hasText },
     )
@@ -496,9 +503,13 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
             Text("${page + 1} din $count", Modifier.weight(1f).padding(vertical = 14.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1)
             IconToggleButton(writing, { writing = it }) { Icon(Icons.Rounded.Edit, "Scrie pe pagină") }
             IconButton(onNotebook) { Icon(Icons.Rounded.Draw, "Caietul cărții") }
+            if (book.hasText && settings.hasAi) IconButton({ sheet = "ask" }) { Icon(Icons.Rounded.AutoAwesome, "Întreabă despre carte") }
             if (book.hasText) IconButton({ sheet = "search" }) { Icon(Icons.Rounded.Search, "Caută în carte") }
-            IconButton({ sheet = "pages" }) { Icon(Icons.Rounded.Crop, "Aspectul paginilor") }
-            onText?.let { IconButton({ showText() }) { Icon(Icons.AutoMirrored.Rounded.Article, "Vezi ca text") } }
+            if (book.hasText && settings.hasAi && onText != null && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) MoreMenu("Aspectul paginilor" to { sheet = "pages" }, "Vezi ca text" to { showText() })
+            else {
+                IconButton({ sheet = "pages" }) { Icon(Icons.Rounded.Crop, "Aspectul paginilor") }
+                onText?.let { IconButton({ showText() }) { Icon(Icons.AutoMirrored.Rounded.Article, "Vezi ca text") } }
+            }
         }
         val picked = boards.of(page)?.takeIf { it.chosen.isNotEmpty() } ?: boards.chosen()
         if (picked != null) {
@@ -530,6 +541,8 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
                         onClose = done {}, onColor = { c, style -> app.scope.launch { app.library.addNote(note(part, NoteKind.HIGHLIGHT, c, style)) }; selection = null },
                         onNote = done { noting = note(part, NoteKind.NOTE, settings.lastColor, MarkStyle.MARKER) }, onClip = done { app.clip(book, quoteOf(part), part.from) { message("Pus în caietul cărții.") } }, onCorrect = null,
                         onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Citat", quoteOf(part)))) } }, onListen = done { follow = true; app.player.play(book, part.from) }, onSilence = null,
+                        onMeaning = { meaning = quoteOf(part); selection = null },
+                        onExplain = done { asking.explain(open, part, settings); sheet = "ask" }.takeIf { settings.hasAi },
                     ),
                 )
             } else if (book.hasText) {
@@ -553,8 +566,16 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
             place.jump(found.at, remember = !voiceNow)
             scope.launch { bring(pageOf(open.content, true, found.at).coerceIn(0, count - 1), 0f) }
         }
+        "ask" -> AskSheet(asking, book, open, positionOf(open.content, true, page), settings, { sheet = null }) { at ->
+            sheet = null
+            follow = false
+            place.jump(at, remember = !voiceNow)
+            scope.launch { bring(pageOf(open.content, true, at).coerceIn(0, count - 1), 0f) }
+        }
         "pages" -> TextSheet(settings, pages = true) { sheet = null }
     }
+    passage?.let { p -> PassageSheet(p, book, nav, { passage = null }, if (open.content.bible == null) null else { at -> follow = false; place.jump(at, remember = !voiceNow); scope.launch { bring(pageOf(open.content, true, at), 0f) } }) }
+    meaning?.let { WordSheet(it, book.lang) { meaning = null } }
     noting?.let { n -> NoteDialog(n, settings) { noting = null } }
     editing?.let { (board, e) -> TextBoxDialog(e, tools, board) { editing = null } }
 }

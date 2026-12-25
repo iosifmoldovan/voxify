@@ -9,6 +9,8 @@ data class PdfLine(
     val text: String, val x: Float, val right: Float, val y: Float, val size: Float, val bold: Boolean = false,
     /** Where every letter and digit begins and ends, when the page tells. */
     val edges: FloatArray? = null,
+    /** Where much smaller print begins that goes on to the end of the line, such as a reference beside the last words of a verse. */
+    val tail: Int? = null,
 )
 data class PdfPage(val width: Float, val height: Float, val lines: List<PdfLine>)
 data class PdfOutlineItem(val title: String, val page: Int)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material3.Surface
@@ -98,6 +99,7 @@ import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
 import ro.voxify.app.player.NowPlaying
 import ro.voxify.core.Block
+import ro.voxify.core.Passage
 import ro.voxify.core.Position
 import ro.voxify.core.Relocation
 
@@ -214,6 +216,10 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
     var selection by remember(chapter) { mutableStateOf<Selection?>(null) }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
+    val asking = rememberAsking(book.id)
+    var meaning by rememberSaveable { mutableStateOf<String?>(null) }
+    var passage by remember { mutableStateOf<Passage?>(null) }
+    val hasBible = app.library.bibleId.collectAsStateWithLifecycle().value != null
     var noting by rememberSaveable(stateSaver = NoteSaver) { mutableStateOf<Note?>(null) }
     var correcting by rememberSaveable { mutableStateOf<Int?>(null) }
     var found by remember { mutableStateOf<Selection?>(null) }
@@ -284,9 +290,11 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
             val width = surface[0]
             val at = spots.at(p, chapter)
             val note = at?.let(::noteAt)
+            val reference = if (hasBible && selection == null) at?.let { passageAt(open.content, it) } else null
             when {
                 selection != null -> selection = null
                 note != null -> noting = note
+                reference != null -> passage = reference
                 panes is PagedPane && width > 0 && p.x < width * 0.24f -> turnPage(-1)
                 panes is PagedPane && width > 0 && p.x > width * 0.76f -> turnPage(1)
                 else -> chrome = !chrome
@@ -294,7 +302,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
         },
         scrollBy = { panes.scrollBy(it) },
         onPen = { chosen -> lastMark.let { (color, style) -> app.scope.launch { app.library.addNote(note(chosen, NoteKind.HIGHLIGHT, color, style)) } } },
-        onPenErase = { p -> noteAt(p)?.takeIf { it.text.isBlank() }?.let { n -> app.scope.launch { app.library.deleteNote(n) } } },
+        onPenErase = { p -> noteAt(p)?.takeIf { it.text.isBlank() && it.audio.isEmpty() }?.let { n -> app.scope.launch { app.library.deleteNote(n) } } },
     )
     val hostNow by rememberUpdatedState(host)
     fun actionsOf(index: Int, block: Block): BlockActions = BlockActions(
@@ -303,7 +311,10 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
         onSelect = { selection = Selection(Position(chapter, index), Position(chapter, index, block.text.length)) },
         onPlaced = { spots.put(index, it) },
     )
-    fun marksIn(index: Int, block: Block) = here.mapNotNull { n -> n.rangeIn(block, index)?.let { Mark(it, highlightColors[n.color.coerceIn(highlightColors.indices)], n.mark) } }
+    // The small references under the verses of a Bible are easy to tell as they are; in other books they are underlined.
+    val referred = remember(open, chapter, hasBible) { HashMap<Int, List<Mark>>() }
+    fun referencesIn(index: Int, block: Block) = if (!hasBible || (open.content.bible != null && block.skip != null)) emptyList() else referred.getOrPut(index) { references(open.content, chapter, index).map { Mark(it.range, colors.faint.copy(alpha = 0.6f), MarkStyle.UNDERLINE) } }
+    fun marksIn(index: Int, block: Block) = referencesIn(index, block) + here.mapNotNull { n -> n.rangeIn(block, index)?.let { Mark(it, highlightColors[n.color.coerceIn(highlightColors.indices)], n.mark) } }
     fun activeIn(index: Int) = voice?.takeIf { it.isActive && it.chapter == chapter && it.segment.block == index }?.let { it.segment.start until it.segment.end }
     fun chosenIn(index: Int, block: Block) = (selection ?: found?.takeIf { it.from.chapter == chapter })?.rangeIn(index, block.text.length)
 
@@ -335,12 +346,15 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
             ReaderBar(nav) {
                 Column(Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Alege capitolul") { sheet = "chapters" }.padding(horizontal = 6.dp, vertical = 8.dp)) {
                     Text(chapters[chapter].title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(left(open, place.position, percent(book.progress)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(left(open, place.position, percent(book.progress)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (book.format == BookFormat.PDF) IconButton(onPages) { Icon(Icons.Rounded.PictureAsPdf, "Pagina originală") }
+                val tight = settings.hasAi && book.format == BookFormat.PDF && LocalConfiguration.current.screenWidthDp < 600
+                if (book.format == BookFormat.PDF && !tight) IconButton(onPages) { Icon(Icons.Rounded.PictureAsPdf, "Pagina originală") }
                 IconButton(onNotebook) { Icon(Icons.Rounded.Draw, "Caietul cărții") }
+                if (settings.hasAi) IconButton({ sheet = "ask" }) { Icon(Icons.Rounded.AutoAwesome, "Întreabă despre carte") }
                 IconButton({ sheet = "search" }) { Icon(Icons.Rounded.Search, "Caută în carte") }
-                IconButton({ sheet = "text" }) { Icon(Icons.Rounded.FormatSize, "Aspectul textului") }
+                if (tight) MoreMenu("Pagina originală" to onPages, "Aspectul textului" to { sheet = "text" })
+                else IconButton({ sheet = "text" }) { Icon(Icons.Rounded.FormatSize, "Aspectul textului") }
             }
         }
 
@@ -368,6 +382,8 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
                             onCorrect = done { correcting = chosen.from.block }.takeIf { chosen.from.block == chosen.to.block },
                             onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Citat", quote))) } },
                             onListen = done { app.player.play(book, chosen.from) },
+                            onMeaning = { meaning = quote; selection = null },
+                            onExplain = done { asking.explain(open, chosen, settings); sheet = "ask" }.takeIf { settings.hasAi },
                             onSilence = done {
                                 // Text that is spoken by default goes back to the default; text that is skipped needs a clear yes.
                                 val changes = indexes.groupBy { if (spoken) false else if (blocks[it].skip == null) null else true }
@@ -384,8 +400,9 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
     }
 
     when (sheet) {
+        "ask" -> AskSheet(asking, book, open, place.position, settings, { sheet = null }) { sheet = null; jump(it) }
         "text" -> TextSheet(settings, pages = false) { sheet = null }
-        "chapters" -> ChapterSheet(open, chapter, { sheet = null }) { sheet = null; jump(Position(it)) }
+        "chapters" -> ChapterSheet(open, chapter, { sheet = null }) { sheet = null; jump(it) }
         "search" -> SearchSheet(open, { sheet = null }) { hit -> sheet = null; found = Selection(hit.at, hit.at.copy(offset = hit.end)); jump(hit.at) }
     }
     correcting?.let { index ->
@@ -393,6 +410,8 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
         if (block == null) correcting = null
         else CorrectionDialog(block.text, { correcting = null }) { text -> correcting = null; app.scope.launch { app.library.correct(book.id, chapter, index, text) }; message("Am corectat textul. Vocea îl citește de acum așa.") }
     }
+    passage?.let { PassageSheet(it, book, nav, { passage = null }, if (open.content.bible != null) ::jump else null) }
+    meaning?.let { WordSheet(it, book.lang) { meaning = null } }
     noting?.let { note -> NoteDialog(note, settings) { noting = null } }
     }
 }
@@ -404,10 +423,24 @@ private fun left(open: OpenBook, at: Position, done: String): String {
     return "$done · " + if (minutes < 1) "Capitole" else "încă $minutes min în capitol"
 }
 
+/** Long texts cut at the ends of lines or sentences, so that each piece fits on a sheet. */
+internal fun pieces(text: String, most: Int = 1100): List<String> = buildList {
+    var rest = text.trim()
+    while (rest.length > most) {
+        val cut = listOf("\n", ". ", " ").map { rest.lastIndexOf(it, most) }.firstOrNull { it > most / 2 } ?: (most - 1)
+        add(rest.take(cut + 1).trim())
+        rest = rest.drop(cut + 1).trim()
+    }
+    add(rest)
+}
+
 /** Puts words from a book into its notebook, with the way back to them. */
-fun VoxifyApp.clip(book: Book, quote: String, from: Position, done: () -> Unit) = scope.launch {
-    val box = InkPainter.box(0f, 0f, 880f, quote, 0xFF1B2520.toInt(), 30f, quote = true, link = BookLink(book.fingerprint, from, book.title))
-    notebooks.clip(notebooks.of(book), box.h) { x, y -> box.copy(x = x, y = y) }
+fun VoxifyApp.clip(book: Book, quote: String, from: Position, into: Book = book, done: () -> Unit) = scope.launch {
+    val notebook = notebooks.of(into)
+    for (part in pieces(quote)) {
+        val box = InkPainter.box(0f, 0f, 880f, part, 0xFF1B2520.toInt(), 30f, quote = true, link = BookLink(book.fingerprint, from, book.title))
+        notebooks.clip(notebook, box.h) { x, y -> box.copy(x = x, y = y) }
+    }
     done()
 }
 

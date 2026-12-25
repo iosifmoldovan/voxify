@@ -87,6 +87,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.mlkit.text)
     implementation(libs.mlkit.ink)
+    implementation(libs.mlkit.translate)
+    implementation(libs.browser)
 
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(platform(libs.compose.bom))

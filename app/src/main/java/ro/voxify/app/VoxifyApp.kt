@@ -8,11 +8,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import ro.voxify.app.ai.Assistant
+import ro.voxify.app.ai.ChatGptAccount
 import ro.voxify.app.data.Handwriting
 import ro.voxify.app.data.Library
 import ro.voxify.app.data.Notebooks
 import ro.voxify.app.data.SettingsStore
 import ro.voxify.app.data.Sync
+import ro.voxify.app.data.Translator
 import ro.voxify.app.data.VoxifyDb
 import ro.voxify.app.player.BookPlayer
 import ro.voxify.app.ui.InkPainter
@@ -29,6 +32,12 @@ class VoxifyApp : Application() {
     val db by lazy { Room.databaseBuilder(this, VoxifyDb::class.java, "voxify.db").build() }
     val settings by lazy { SettingsStore(this) }
     val library by lazy { Library(this, db, scope, { settings.now().pronunciations }) { TextScan.start(this, it) } }
+    val chatGpt by lazy { ChatGptAccount(settings) }
+    private val ownAssistant by lazy { Assistant(settings, chatGpt) }
+    /** Stands in for the services in tests. */
+    internal var otherAssistant: Assistant? = null
+    val assistant get() = otherAssistant ?: ownAssistant
+    val translator by lazy { Translator() }
     val handwriting by lazy { Handwriting() }
     val notebooks by lazy { Notebooks(this, db, library, handwriting, scope) }
     val sync by lazy { Sync(this, settings, library) }

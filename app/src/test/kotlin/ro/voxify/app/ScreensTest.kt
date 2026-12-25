@@ -1,5 +1,16 @@
 package ro.voxify.app
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import kotlinx.serialization.json.Json
+import ro.voxify.app.data.Book
+import ro.voxify.app.data.BookFormat
+import ro.voxify.core.Bible
+import ro.voxify.core.Block
+import ro.voxify.core.BlockKind
+import ro.voxify.core.BookContent
+import ro.voxify.core.Chapter
+import ro.voxify.core.Lang
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -33,7 +44,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
@@ -47,6 +61,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import java.io.File
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import java.time.LocalDate
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -59,12 +75,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import ro.voxify.app.ai.AiService
+import ro.voxify.app.ai.Assistant
 import ro.voxify.app.data.Appearance
 import ro.voxify.app.data.ImportResult
 import ro.voxify.app.data.Note
 import ro.voxify.app.data.NoteKind
 import ro.voxify.app.data.Settings
 import ro.voxify.app.data.Source
+import ro.voxify.app.data.VoiceNotes
 import ro.voxify.app.ui.VoxifyRoot
 import ro.voxify.core.Position
 
@@ -372,5 +391,99 @@ class ScreensTest {
         val sheet = first(hasTestTag("sheet"))
         pen(sheet, *wave(0.3f, 0.2f)); pen(sheet, *wave(0.3f, 0.3f, 15))
         shot("73-tablet-side")
+    }
+
+    @Test fun `a chapter is chosen from the list in the player`() {
+        fill()
+        start(dark = false)
+        open { first(hasText("Ascultă")).performClick() }
+        compose.waitUntil(20_000) { waitABit(); app.player.now.value != null }
+        val before = app.player.now.value!!.chapter
+        for (target in listOf(4, 0, 5)) {
+            open { first(hasContentDescription("Capitole")).performClick() }
+            repeat(6) { compose.mainClock.advanceTimeBy(300); waitABit() }
+            val title = run { app.library.open(app.player.now.value!!.bookId)!! }.content.chapters[target].title
+            println("CHAPTER $before -> $target '$title' rows " + compose.onAllNodes(hasText(title)).fetchSemanticsNodes().size)
+            compose.onAllNodes(hasScrollToIndexAction()).onLast().performScrollToIndex(target)
+            compose.onAllNodes(hasText(title) and hasClickAction()).onLast().performClick()
+            waitUntil("chapter $target, it is ${app.player.now.value?.chapter}") { app.player.now.value?.chapter == target }
+        }
+    }
+
+    @Test fun `a question about the book is answered with its places`() {
+        fill()
+        MockWebServer().use { server ->
+            val first = "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Povestitorul își amintește de casa părinților [2]. \"}}\n\n"
+            val rest = "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Vremile erau altele [5].\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
+            server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body(first + rest).build())
+            server.start()
+            val store = freshSettings()
+            run { store.setSecret(Assistant.CLAUDE, "test"); store.update { it.copy(ai = AiService.CLAUDE_KEY, aiModel = "claude-sonnet-5-6") } }
+            app.otherAssistant = Assistant(store, app.chatGpt, claude = server.url("/v1").toString())
+            start(dark = false)
+            open { first(hasText("Citește")).performClick() }
+            open { first(hasContentDescription("Întreabă despre carte")).performClick() }
+            shot("83-ask")
+            open { text("Rezumă capitolul").performClick() }
+            open { first(hasText("Povestitorul își amintește", substring = true)).assertExists() }
+            shot("84-answer")
+            assertTrue("sentence" !in server.takeRequest().body!!.utf8())
+            open { first(hasText("[5]", substring = true) and hasClickAction()).performClick() }
+            // The answer is still there after going to its place.
+            open { first(hasContentDescription("Întreabă despre carte")).performClick() }
+            open { text("Pune în caiet").performClick() }
+            waitUntil("the answer in the notebook") { run { app.db.ink().notebooks().first() }.any { n -> run { app.db.ink().sheetsOf(n.id) }.any { "Vremile erau altele" in it.ink } } }
+        }
+    }
+
+    @Test fun `a spoken note shows in the notes and is removed with its recording`() {
+        fill()
+        val book = ids.values.first()
+        File(app.filesDir, "voice-notes").mkdirs()
+        app.library.voice.file("a.wav").writeBytes(VoiceNotes.header(0))
+        run { app.db.notes().insert(Note(bookId = book, kind = NoteKind.NOTE, chapter = 0, block = 1, start = 0, endBlock = 1, end = 20, quote = "Paragraful 0.", createdAt = 1, audio = "a.wav")) }
+        val note = run { app.db.notes().of(book).first() }.first { it.audio == "a.wav" }
+        run { app.db.notes().fill(note.id, "Un gând spus", 5); app.db.notes().fill(note.id, "Altceva", 6) }
+        assertTrue(run { app.db.notes().of(book).first() }.any { it.text == "Un gând spus" })
+        start(dark = false)
+        open { first(hasText("Notițe") and hasClickAction()).performClick() }
+        open { first(hasText("Ascultă notița")).assertExists() }
+        shot("85-spoken")
+        run { app.library.deleteNote(note) }
+        assertTrue(!app.library.voice.file("a.wav").exists())
+    }
+
+    @Test fun `a reference shows its verse and the Bible opens at a verse`() {
+        // Made-up verses in the shape of a Bible.
+        val chapters = Bible.names.flatMapIndexed { b, name -> List(Bible.chapters[b]) { c -> Chapter("$name ${c + 1}", (1..20).map { v -> Block(BlockKind.PARAGRAPH, "$v Vorba $v din $name ${c + 1} este scrisă aici.", verse = v) }) } }
+        val content = BookContent("Biblia", "", Lang.RO, chapters, bible = Bible.chapters.scan(0) { a, n -> a + n }.dropLast(1))
+        app.library.dir("biblie").mkdirs()
+        File(app.library.dir("biblie"), "content.json").writeText(Json.encodeToString(BookContent.serializer(), content))
+        File(app.library.dir("biblie"), "bible.txt").writeText("")
+        run { app.db.books().insert(Book(id = "biblie", title = "Biblia", author = "", lang = Lang.RO, format = BookFormat.PDF, fingerprint = "b", hasCover = false, hasText = true, totalChars = 100_000, addedAt = 1)) }
+        val file = File(context.cacheDir, "Studiu.txt").apply { writeText("Ioan 3:16 este un verset cunoscut, pe care îl citim aici.\n\n" + "Un paragraf oarecare, fără nicio trimitere în el. ".repeat(20)) }
+        app.library.importAll(listOf(Uri.fromFile(file)))
+        val study = (run { app.library.importResults.first() } as ImportResult.Done).bookId
+        waitUntil("the Bible to be known") { app.library.bibleId.value == "biblie" }
+        start(dark = false)
+        open { first(hasText("Studiu")).performClick() }
+        open { text("Citește").performClick() }
+        val line = first(hasText("Ioan 3:16 este un verset", substring = true))
+        repeat(5) { waitABit() }
+        shot("81-reference")
+        line.performTouchInput { click(Offset(40f, 20f)) }
+        open { first(hasText("Vorba 16 din Ioan 3", substring = true)).assertExists() }
+        open { text("Pune în caiet").performClick() }
+        waitUntil("the verse in the notebook") { run { app.db.ink().notebooks().first() }.singleOrNull()?.let { n -> run { app.db.ink().sheetsOf(n.id) }.any { "Vorba 16" in it.ink } } == true }
+        line.performTouchInput { click(Offset(40f, 20f)) }
+        open { text("Deschide capitolul").performClick() }
+        open { first(hasText("16 Vorba 16 din Ioan 3", substring = true)).assertExists() }
+        shot("82-bible")
+        open { first(hasClickLabel("Alege capitolul")).performClick() }
+        open { text("Rut").performClick() }
+        open { text("4").performClick() }
+        open { text("Tot capitolul").performClick() }
+        open { first(hasText("1 Vorba 1 din Rut 4", substring = true)).assertExists() }
+        assertTrue(study.isNotEmpty())
     }
 }

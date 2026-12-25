@@ -86,14 +86,14 @@ fun Settings.colorName(index: Int) = this.colorNames.getOrNull(index)?.takeIf { 
 fun MarkStyle.label() = when (this) { MarkStyle.MARKER -> "Marker"; MarkStyle.UNDERLINE -> "Subliniere"; MarkStyle.STRIKE -> "Tăiere cu linie" }
 
 val NoteSaver = listSaver<Note?, Any>(
-    save = { n -> if (n == null) emptyList() else listOf(n.id, n.bookId, n.kind.name, n.chapter, n.block, n.start, n.endBlock, n.end, n.quote, n.text, n.color, n.createdAt, n.uid, n.style, n.tags, n.updatedAt) },
+    save = { n -> if (n == null) emptyList() else listOf(n.id, n.bookId, n.kind.name, n.chapter, n.block, n.start, n.endBlock, n.end, n.quote, n.text, n.color, n.createdAt, n.uid, n.style, n.tags, n.updatedAt, n.audio) },
     restore = { saved ->
         if (saved.isEmpty()) null
         else Note(
             id = saved[0] as Long, bookId = saved[1] as String, kind = NoteKind.valueOf(saved[2] as String),
             chapter = saved[3] as Int, block = saved[4] as Int, start = saved[5] as Int, endBlock = saved[6] as Int, end = saved[7] as Int,
             quote = saved[8] as String, text = saved[9] as String, color = saved[10] as Int, createdAt = saved[11] as Long,
-            uid = saved[12] as String, style = saved[13] as Int, tags = saved[14] as String, updatedAt = saved[15] as Long,
+            uid = saved[12] as String, style = saved[13] as Int, tags = saved[14] as String, updatedAt = saved[15] as Long, audio = saved[16] as String,
         )
     },
 )
@@ -250,6 +250,7 @@ private fun NoteCard(note: Note, title: String, onOpen: () -> Unit, onEdit: () -
         Column(Modifier.padding(start = 14.dp)) {
             Text(note.quote, style = MaterialTheme.typography.bodyLarge.copy(fontFamily = Literata), fontStyle = if (note.kind == NoteKind.NOTE) FontStyle.Italic else null, maxLines = 6, overflow = TextOverflow.Ellipsis)
             if (note.text.isNotBlank()) Text(note.text, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            if (note.audio.isNotEmpty()) SpokenNote(note)
             if (note.tagList.isNotEmpty()) Text(note.tagList.joinToString(" ") { "#$it" }, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("$title · ${note.createdAt.prettyDate()}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

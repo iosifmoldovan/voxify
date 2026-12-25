@@ -26,9 +26,15 @@ internal class Rule(pattern: String, val gate: (String) -> Boolean, ignoreCase: 
 }
 
 /** Rewrites printed text the way a narrator would say it. */
-class SpeechText(private val lang: Lang) {
+class SpeechText(private val lang: Lang, words: Map<String, String> = emptyMap()) {
+    /** The reader's own pronunciations, such as "Yahweh" said "Iahve". Longer entries win over the words inside them. */
+    private val own = words.entries.filter { it.key.isNotBlank() }.associate { Language.fixDiacritics(it.key.trim()).lowercase() to it.value.trim() }
+    private val ownWords = if (own.isEmpty()) null
+    else Regex("(?<![\\p{L}\\p{N}_])(?:${own.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }})(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
+
     fun spoken(raw: String, heading: Boolean = false): String {
         var s = Language.fixDiacritics(raw)
+        if (ownWords != null) s = ownWords.replace(s) { own[it.value.lowercase()] ?: it.value }
         if (heading) s = headingNumber(headingCase(s))
         for (rule in common) s = rule.apply(s)
         for (rule in if (lang == Lang.RO) RomanianSpeech.rules else EnglishSpeech.rules) s = rule.apply(s)

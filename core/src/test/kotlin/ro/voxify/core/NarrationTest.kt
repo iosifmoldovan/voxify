@@ -84,6 +84,13 @@ class NarrationTest {
         }
     }
 
+    @Test fun chaptersOpenWithShortPassagesAndGoOnWithLongOnes() {
+        val blocks = List(20) { Block(BlockKind.PARAGRAPH, "Aceasta este o propoziție obișnuită. ".repeat(5).trim()) }
+        val sizes = Narration.chunks(BookContent("", "", Lang.RO, listOf(Chapter("", blocks))), 0, 800).map { it.spoken.length }
+        assertTrue(sizes.toString(), sizes.take(2).all { it <= 400 })
+        assertTrue(sizes.toString(), sizes.drop(2).dropLast(1).all { it in 441..800 })
+    }
+
     @Test fun indexRoundTrips() {
         val index = BookIndex(content)
         assertEquals(0f, index.progress(Position()), 0f)

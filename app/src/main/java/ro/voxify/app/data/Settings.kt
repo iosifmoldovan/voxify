@@ -21,6 +21,9 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 enum class Appearance { SYSTEM, LIGHT, DARK }
 enum class Paper { AUTO, WHITE, SEPIA, NIGHT }
@@ -42,6 +45,8 @@ data class Settings(
     val lineSpacing: Float = 1.55f,
     /** Minutes after midnight. */
     val reminderAt: Int? = null,
+    /** Words as written, and as they should be said. */
+    val pronunciations: Map<String, String> = emptyMap(),
 )
 
 private val Context.store by preferencesDataStore("settings")
@@ -67,11 +72,13 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val size = intPreferencesKey("size")
         val spacing = floatPreferencesKey("spacing")
         val reminder = intPreferencesKey("reminder")
+        val words = stringPreferencesKey("pronunciations")
     }
 
     val flow: Flow<Settings> = context.store.data.map(::read)
     suspend fun now(): Settings = flow.first()
 
+    private val wordList = MapSerializer(String.serializer(), String.serializer())
     private fun month() = YearMonth.now().toString()
 
     private fun read(p: Preferences): Settings {
@@ -90,6 +97,7 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             textSize = p[K.size] ?: d.textSize,
             lineSpacing = p[K.spacing] ?: d.lineSpacing,
             reminderAt = p[K.reminder],
+            pronunciations = p[K.words]?.let { runCatching { Json.decodeFromString(wordList, it) }.getOrNull() } ?: d.pronunciations,
         )
     }
 
@@ -106,6 +114,7 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             p[K.font] = s.font.name
             p[K.size] = s.textSize
             p[K.spacing] = s.lineSpacing
+            p[K.words] = Json.encodeToString(wordList, s.pronunciations)
             if (s.reminderAt == null) p.remove(K.reminder) else p[K.reminder] = s.reminderAt
         }
     }

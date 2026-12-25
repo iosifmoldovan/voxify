@@ -19,11 +19,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavHostController
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -53,7 +61,7 @@ import ro.voxify.core.Lang
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(settings: Settings, padding: PaddingValues) {
+fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingValues) {
     val context = LocalContext.current
     val app = context.app
     val message = LocalMessage.current
@@ -66,6 +74,11 @@ fun SettingsScreen(settings: Settings, padding: PaddingValues) {
     val sound = remember { MediaPlayer() }
     DisposableEffect(Unit) { onDispose { sound.release() } }
     fun set(change: (Settings) -> Settings) { app.scope.launch { app.settings.update(change) } }
+
+    var spelling by rememberSaveable { mutableStateOf(false) }
+    fun respell(change: (Map<String, String>) -> Map<String, String>) {
+        app.scope.launch { app.settings.update { it.copy(pronunciations = change(it.pronunciations)) }; app.library.respell() }
+    }
 
     // In the scope of the app, so that leaving the screen does not cut the file short.
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -119,10 +132,8 @@ fun SettingsScreen(settings: Settings, padding: PaddingValues) {
                     Text("Cheia rămâne criptată pe telefonul tău. Textul cărților pe care le asculți cu această voce este trimis la Google.", style = MaterialTheme.typography.bodySmall, color = muted)
                 }
                 if (settings.naturalVoice && settings.hasGoogleKey) {
-                    Text("Alege vocea", style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        naturalVoices.forEach { v -> FilterChip(settings.voice == v.id, { set { it.copy(voice = v.id) } }, { Text(v.label) }) }
-                    }
+                    Text("Vocea aleasă: ${naturalVoices.firstOrNull { it.id == settings.voice }?.label ?: settings.voice}", style = MaterialTheme.typography.titleSmall)
+                    Button({ nav.navigate("voices") { launchSingleTop = true } }) { Text("Compară vocile") }
                     Text("Dacă schimbi vocea, capitolele deja descărcate se înregistrează din nou și consumă iar din limită.", style = MaterialTheme.typography.bodySmall, color = muted)
                     TestRow(testing) { test(it, true) }
                     Text("Folosit luna aceasta", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
@@ -149,6 +160,17 @@ fun SettingsScreen(settings: Settings, padding: PaddingValues) {
             OutlinedButton({ test(Lang.EN, false) }, enabled = !testing) { Text("Testează în engleză") }
         }
 
+        SectionTitle("Pronunție")
+        Text("Dacă vocea spune greșit un nume sau un cuvânt, scrie aici cum să-l citească. Pasajele deja înregistrate care îl conțin se înregistrează din nou.", color = muted)
+        settings.pronunciations.entries.sortedBy { it.key.lowercase() }.forEach { (written, said) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$written → $said", Modifier.weight(1f))
+                IconButton({ respell { it - written } }) { Icon(Icons.Rounded.Close, "Șterge pronunția pentru $written") }
+            }
+        }
+        OutlinedButton({ spelling = true }, Modifier.padding(top = 8.dp)) { Text("Adaugă un cuvânt") }
+        if (spelling) SpellingDialog({ spelling = false }) { written, said -> spelling = false; respell { it + (written to said) } }
+
         SectionTitle("Căști și mașină")
         Text("Ce fac butoanele înainte și înapoi", color = muted)
         FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -168,6 +190,23 @@ fun SettingsScreen(settings: Settings, padding: PaddingValues) {
             listOf(Appearance.SYSTEM to "Ca telefonul", Appearance.LIGHT to "Luminos", Appearance.DARK to "Întunecat").forEach { (a, label) -> FilterChip(settings.appearance == a, { set { it.copy(appearance = a) } }, { Text(label) }) }
         }
     }
+}
+
+@Composable
+private fun SpellingDialog(onClose: () -> Unit, onSave: (String, String) -> Unit) {
+    var written by rememberSaveable { mutableStateOf("") }
+    var said by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onClose, title = { Text("Cum se citește") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(written, { written = it }, label = { Text("Cum e scris în carte") }, placeholder = { Text("Spurgeon") }, singleLine = true)
+                OutlinedTextField(said, { said = it }, label = { Text("Cum să se audă") }, placeholder = { Text("Spărgin") }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton({ onSave(written.trim(), said.trim()) }, enabled = written.isNotBlank() && said.isNotBlank()) { Text("Salvează") } },
+        dismissButton = { TextButton(onClose) { Text("Renunță") } },
+    )
 }
 
 @Composable

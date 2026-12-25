@@ -81,6 +81,12 @@ class SpeechTextTest {
         assertEquals("1,2,3 și 0 virgulă zero 5", ro("1,2,3 și 0,05"))
     }
 
+    @Test fun ownPronunciationsAreUsed() {
+        val speech = SpeechText(Lang.RO, mapOf("Yahweh" to "Iahve", "Spurgeon" to "Spărgin", "Charles Spurgeon" to "Cearls Spărgin", "șt." to "ștefan", " " to "x"))
+        assertEquals("Iahve este viu.", speech.spoken("YAHWEH este viu."))
+        assertEquals("Cearls Spărgin și Spărgin, nu Spurgeonian", speech.spoken("Charles Spurgeon și Spurgeon, nu Spurgeonian"))
+    }
+
     @Test fun bibleReferencesAreNotTimes() {
         assertEquals("Citim în Ioan capitolul 3, versetul 16 despre iubire.", ro("Citim în Ioan 3:16 despre iubire."))
         assertEquals("Romani capitolul 8, versetele 28 până la 30", ro("Rom. 8:28-30"))

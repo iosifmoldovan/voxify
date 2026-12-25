@@ -177,8 +177,7 @@ class Narrator(
     }
 
     suspend fun sample(lang: Lang, natural: Boolean): File {
-        val text = if (lang == Lang.RO) "Într-o seară liniștită de iarnă, am deschis cartea și am început să citesc. Dincolo de fereastră, ningea ca în povești."
-        else "On a quiet winter evening, I opened the book and began to read. Beyond the window, it was snowing."
+        val text = sampleText(lang)
         val file = File(context.cacheDir, if (natural) "sample.mp3" else "sample.wav")
         val bytes = if (natural) {
             val key = settings.googleKey() ?: throw CloudException(CloudProblem.BAD_KEY)
@@ -186,6 +185,24 @@ class Narrator(
         } else phone.wav(text, lang)
         withContext(Dispatchers.IO) { file.writeBytes(bytes) }
         return file
+    }
+
+    fun sampleText(lang: Lang) =
+        if (lang == Lang.RO) "Într-o seară liniștită de iarnă, am deschis cartea și am început să citesc. Dincolo de fereastră, ningea ca în povești."
+        else "On a quiet winter evening, I opened the book and began to read. Beyond the window, it was snowing."
+
+    /** [text] in one voice, for comparing them; null is the voice of the phone. The same text is paid for once. */
+    suspend fun preview(text: String, lang: Lang, voice: String?): File = withContext(Dispatchers.IO) {
+        val folder = File(context.cacheDir, "previews").apply { mkdirs() }
+        val file = File(folder, "${voice ?: "phone"}-${lang.tag}-${text.hashCode()}.${if (voice == null) "wav" else "mp3"}")
+        if (!file.exists()) {
+            val bytes = if (voice == null) phone.wav(text, lang)
+            else speak(text, lang, voice, settings.googleKey() ?: throw CloudException(CloudProblem.BAD_KEY))
+            val temp = File("$file.tmp")
+            temp.writeBytes(bytes)
+            temp.renameTo(file)
+        }
+        file
     }
 
     private companion object {

@@ -134,12 +134,14 @@ data class Chunk(val chapter: Int, val segments: List<Segment>, val spoken: Stri
 
 object Narration {
     /** No chunk says more than [maxChars] characters, because voices refuse longer requests. */
-    fun chunks(content: BookContent, chapter: Int, maxChars: Int): List<Chunk> {
+    fun chunks(content: BookContent, chapter: Int, maxChars: Int, words: Map<String, String> = emptyMap()): List<Chunk> {
         val blocks = content.chapters[chapter].blocks
-        val speech = SpeechText(content.lang)
+        val speech = SpeechText(content.lang, words)
         val out = ArrayList<Chunk>()
         var segments = ArrayList<Segment>()
         val spoken = StringBuilder()
+        // A long passage has a better melody but takes longer to make, so a chapter opens with short ones.
+        fun limit() = if (out.size < 2) minOf(maxChars, OPENING) else maxChars
 
         fun flush(pause: Int) {
             if (segments.isNotEmpty()) out += Chunk(chapter, segments, spoken.toString(), pause)
@@ -172,14 +174,14 @@ object Narration {
             }
             var firstInBlock = true
             for ((range, text) in Sentences.split(block.text).flatMap { speakable(speech, block.text, it, maxChars) }) {
-                if (spoken.isNotEmpty() && spoken.length + text.length + 1 > maxChars) flush(if (firstInBlock) PAUSE_PARAGRAPH else PAUSE_SENTENCE)
+                if (spoken.isNotEmpty() && spoken.length + text.length + 1 > limit()) flush(if (firstInBlock) PAUSE_PARAGRAPH else PAUSE_SENTENCE)
                 if (spoken.isNotEmpty()) spoken.append(if (firstInBlock) '\n' else ' ')
                 spoken.append(text)
                 segments += Segment(b, range.first, range.last + 1, text.length + if (firstInBlock) 6 else 0)
                 firstInBlock = false
             }
             // Past this size a paragraph end is a good place to breathe, and keeps the first sound quick.
-            if (spoken.length > maxChars * 0.55) flush(PAUSE_PARAGRAPH)
+            if (spoken.length > limit() * 0.55) flush(PAUSE_PARAGRAPH)
         }
         flush(PAUSE_CHAPTER)
         if (out.isNotEmpty()) out[out.lastIndex] = out.last().copy(pauseMs = PAUSE_CHAPTER)
@@ -216,6 +218,7 @@ object Narration {
         return out
     }
 
+    private const val OPENING = 400
     const val PAUSE_SENTENCE = 120
     const val PAUSE_PARAGRAPH = 450
     const val PAUSE_BEFORE_HEADING = 900

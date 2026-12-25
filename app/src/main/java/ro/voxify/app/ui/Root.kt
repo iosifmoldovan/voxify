@@ -127,7 +127,7 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                     composable("library") { ScreenPad(padding) { LibraryScreen(nav, padding) } }
                     composable("plan") { ScreenPad(padding) { PlanScreen(nav, settings, padding, askNotifications) } }
                     composable("notes") { ScreenPad(padding) { NotesScreen(nav, padding) } }
-                    composable("settings") { ScreenPad(padding) { SettingsScreen(settings, padding) } }
+                    composable("settings") { ScreenPad(padding) { SettingsScreen(nav, settings, padding) } }
                     composable("book/{id}") { ScreenPad(padding) { BookScreen(it.arguments!!.getString("id")!!, nav, settings, padding) } }
                     composable("skipped/{id}") {
                         Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {
@@ -137,6 +137,11 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                     composable("read/{id}?at={at}") { entry ->
                         val at = entry.arguments?.getString("at")?.split('.')?.map { it.toInt() }?.let { (c, b, o) -> Position(c, b, o) }
                         ReaderScreen(entry.arguments!!.getString("id")!!, at, nav, settings)
+                    }
+                    composable("voices?book={book}") {
+                        Box(Modifier.fillMaxSize().windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {
+                            VoicesScreen(it.arguments?.getString("book"), nav, settings)
+                        }
                     }
                     composable("player") { PlayerScreen(nav, settings) }
                 }

@@ -16,6 +16,7 @@ import ro.voxify.app.voice.GoogleVoice
 import ro.voxify.app.voice.Narrator
 import ro.voxify.app.voice.PhoneVoice
 import ro.voxify.app.work.Downloads
+import ro.voxify.app.work.TextScan
 
 val Context.app: VoxifyApp get() = applicationContext as VoxifyApp
 
@@ -23,7 +24,7 @@ class VoxifyApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val db by lazy { Room.databaseBuilder(this, VoxifyDb::class.java, "voxify.db").build() }
     val settings by lazy { SettingsStore(this) }
-    val library by lazy { Library(this, db, scope) }
+    val library by lazy { Library(this, db, scope, { settings.now().pronunciations }) { TextScan.start(this, it) } }
     val narrator by lazy { Narrator(this, settings, GoogleVoice(), PhoneVoice(this), scope, library::dir) }
     val downloads by lazy { Downloads(this) }
     val player by lazy {

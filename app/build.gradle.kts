@@ -75,6 +75,7 @@ dependencies {
     implementation(libs.pdfbox.android)
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
+    implementation(libs.mlkit.text)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

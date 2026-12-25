@@ -8,13 +8,13 @@ The interface is in Romanian. Books can be in Romanian or English.
 
 - **Library**: imports EPUB, PDF, DOCX and TXT files, with covers, authors, progress and shelves.
 - **Clean text**: page numbers, running headers, footnotes, contents, imprint and bibliography are recognised and not read aloud. Every skipped passage is listed in the app and can be put back.
-- **Listening**: natural Google voice (Chirp 3 HD) or the phone's own voice, chapters, speed, 15-second skips, sleep timer, lock screen and headset controls. Chapters can be recorded in advance for use without internet.
+- **Listening**: natural Google voices (Chirp 3 HD), which can be compared on a passage of the book, or the phone's own voice, own pronunciations for names, chapters, speed, 15-second skips, sleep timer, lock screen and headset controls. Chapters can be recorded in advance for use without internet.
 - **Reading**: fonts, sizes and paper colours, plus the original pages of a PDF.
 - **Notes**: highlights, notes and bookmarks, also while listening, with export.
 - **Backup**: notes, progress and plans saved to a file and brought back, matched to books by the content of their file.
 - **Reading plan**: by finish date or minutes per day, with a daily reminder.
 
-Books protected by DRM and Kindle files cannot be opened. Scanned PDFs can be looked at but not listened to.
+Books protected by DRM and Kindle files cannot be opened. The text of scanned PDFs is recognised on the phone, page by page, after they are added.
 
 ## Run it
 

@@ -37,17 +37,42 @@ enum class CloudProblem(val message: String) {
 /** [maybePaid] when Google may have done the work even though its answer never arrived. */
 class CloudException(val problem: CloudProblem, cause: Throwable? = null, val maybePaid: Boolean = false) : IOException(problem.message, cause)
 
-data class NaturalVoice(val id: String, val label: String)
+data class NaturalVoice(val id: String, val woman: Boolean) {
+    val label get() = "$id · ${if (woman) "femeie" else "bărbat"}"
+}
 
+/** Google offers the same speakers in Romanian and in English. */
 val naturalVoices = listOf(
-    NaturalVoice("Charon", "Charon · bărbat"),
-    NaturalVoice("Iapetus", "Iapetus · bărbat"),
-    NaturalVoice("Orus", "Orus · bărbat"),
-    NaturalVoice("Rasalgethi", "Rasalgethi · bărbat"),
-    NaturalVoice("Kore", "Kore · femeie"),
-    NaturalVoice("Aoede", "Aoede · femeie"),
-    NaturalVoice("Leda", "Leda · femeie"),
-    NaturalVoice("Despina", "Despina · femeie"),
+    NaturalVoice("Charon", false),
+    NaturalVoice("Iapetus", false),
+    NaturalVoice("Orus", false),
+    NaturalVoice("Rasalgethi", false),
+    NaturalVoice("Kore", true),
+    NaturalVoice("Aoede", true),
+    NaturalVoice("Leda", true),
+    NaturalVoice("Despina", true),
+    NaturalVoice("Algieba", false),
+    NaturalVoice("Alnilam", false),
+    NaturalVoice("Enceladus", false),
+    NaturalVoice("Sadaltager", false),
+    NaturalVoice("Schedar", false),
+    NaturalVoice("Umbriel", false),
+    NaturalVoice("Achird", false),
+    NaturalVoice("Algenib", false),
+    NaturalVoice("Fenrir", false),
+    NaturalVoice("Puck", false),
+    NaturalVoice("Sadachbia", false),
+    NaturalVoice("Zubenelgenubi", false),
+    NaturalVoice("Gacrux", true),
+    NaturalVoice("Sulafat", true),
+    NaturalVoice("Vindemiatrix", true),
+    NaturalVoice("Achernar", true),
+    NaturalVoice("Autonoe", true),
+    NaturalVoice("Callirrhoe", true),
+    NaturalVoice("Erinome", true),
+    NaturalVoice("Laomedeia", true),
+    NaturalVoice("Pulcherrima", true),
+    NaturalVoice("Zephyr", true),
 )
 
 class GoogleVoice(private val endpoint: String = "https://texttospeech.googleapis.com/v1/text:synthesize") {

@@ -40,6 +40,16 @@ object PdfExtractor {
         }
     }
 
+    fun outline(context: Context, file: File): List<PdfOutlineItem> = try {
+        PDFBoxResourceLoader.init(context)
+        PDDocument.load(file, MemoryUsageSetting.setupMixed(32L * 1024 * 1024).setTempDir(context.cacheDir)).use { outline(it) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** Width and height in points, 72 to the inch. */
+    fun pageSize(file: File, page: Int): Pair<Int, Int> = open(file) { r -> r.openPage(page).use { it.width to it.height } }
+
     fun pageCount(file: File): Int = open(file) { it.pageCount }
 
     fun render(file: File, page: Int, width: Int): Bitmap = open(file) { renderer ->

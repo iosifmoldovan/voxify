@@ -30,7 +30,7 @@ data class Book(
     val format: BookFormat,
     val fingerprint: String,
     val hasCover: Boolean,
-    /** False for scanned PDFs, which can only be looked at. */
+    /** False for scanned PDFs until their text is recognised. */
     val hasText: Boolean,
     val totalChars: Long,
     val doneChars: Long = 0,
@@ -92,6 +92,8 @@ interface BookDao {
     @Query("UPDATE books SET chapter = :chapter, block = :block, `offset` = :offset, doneChars = :done, openedAt = :now WHERE id = :id")
     suspend fun move(id: String, chapter: Int, block: Int, offset: Int, done: Long, now: Long)
     @Query("UPDATE books SET totalChars = :total, doneChars = :done WHERE id = :id") suspend fun resize(id: String, total: Long, done: Long)
+    @Query("UPDATE books SET hasText = 1, lang = :lang, totalChars = :total, doneChars = :done, chapter = :chapter, block = :block, `offset` = 0 WHERE id = :id")
+    suspend fun gainText(id: String, lang: Lang, total: Long, done: Long, chapter: Int, block: Int)
     @Query("UPDATE books SET finishedAt = :at WHERE id = :id") suspend fun finish(id: String, at: Long?)
     @Query("UPDATE books SET title = :title, author = :author, lang = :lang WHERE id = :id") suspend fun describe(id: String, title: String, author: String, lang: Lang)
     @Query("UPDATE books SET goalDeadline = :deadline, goalMinutes = :minutes WHERE id = :id") suspend fun setGoal(id: String, deadline: Long?, minutes: Int?)

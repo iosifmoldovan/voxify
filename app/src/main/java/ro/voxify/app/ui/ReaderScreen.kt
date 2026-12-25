@@ -38,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,10 +91,13 @@ fun ReaderScreen(id: String, at: Position?, nav: NavHostController, settings: Se
         ReaderWait(nav, if (books != null && book == null) "Cartea nu mai este în bibliotecă." else if (opened != null) "Cartea nu poate fi deschisă. Șterge-o și adaug-o din nou." else null)
         return
     }
-    val place = rememberPlace(book, at)
     var asPages by rememberSaveable { mutableStateOf(!book.hasText) }
-    if (asPages) PagesReader(book, open, place, nav, onText = { asPages = false }.takeIf { book.hasText })
-    else TextReader(book, open, place, followed = at == null, nav, settings) { asPages = true }
+    // Once the text of a scan is recognised, a place means a paragraph and no longer a page.
+    key(book.hasText) {
+        val place = rememberPlace(book, at)
+        if (asPages) PagesReader(book, open, place, nav, onText = { asPages = false }.takeIf { book.hasText })
+        else TextReader(book, open, place, followed = at == null, nav, settings) { asPages = true }
+    }
 }
 
 /** The voice on this book, without the clock, so that the text is not drawn again several times a second. */

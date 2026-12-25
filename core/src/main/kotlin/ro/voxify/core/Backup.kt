@@ -30,6 +30,8 @@ data class BackupBook(
     val position: Position = Position(),
     val openedAt: Long? = null,
     val finishedAt: Long? = null,
+    /** A position in a scanned book is a page, not a paragraph. */
+    val hasText: Boolean = true,
     val goalDeadline: Long? = null,
     val goalMinutes: Int? = null,
     val notes: List<BackupNote> = emptyList(),

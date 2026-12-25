@@ -21,8 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
@@ -65,6 +67,7 @@ import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
+import ro.voxify.app.work.TextScan
 import ro.voxify.core.BlockKind
 import ro.voxify.core.Lang
 import ro.voxify.core.Position
@@ -151,6 +154,11 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
                         DownloadRow(book, open, settings) { downloading = true }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         LinkRow(Icons.Rounded.RecordVoiceOver, "Ce sare vocea", "Verifică și corectează") { nav.navigate("skipped/$id") }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        LinkRow(Icons.Rounded.GraphicEq, "Compară vocile", "Pe un pasaj din această carte") { nav.navigate("voices?book=$id") { launchSingleTop = true } }
+                    } else {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        ScanRow(id)
                     }
                 }
             }
@@ -173,7 +181,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
     if (deleting) AlertDialog(
         { deleting = false }, title = { Text("Ștergi „${book.title}”?") },
         text = { Text("Se șterg și notițele, și înregistrările audio ale acestei cărți. Fișierul original de pe telefon rămâne neatins.") },
-        confirmButton = { TextButton({ deleting = false; app.downloads.cancel(id); app.player.close(id); nav.popBackStack(); app.scope.launch { app.library.delete(book) } }) { Text("Șterge", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton({ deleting = false; app.downloads.cancel(id); TextScan.cancel(app, id); app.player.close(id); nav.popBackStack(); app.scope.launch { app.library.delete(book) } }) { Text("Șterge", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ deleting = false }) { Text("Renunță") } },
     )
 }
@@ -188,6 +196,22 @@ private fun LinkRow(icon: ImageVector, title: String, text: String, onClick: () 
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+
+/** A scanned book becomes one to listen to once its text is recognised. */
+@Composable
+private fun ScanRow(id: String) {
+    val app = LocalContext.current.app
+    val status by remember(id) { TextScan.status(app, id) }.collectAsStateWithLifecycle(null)
+    val s = status
+    val text = when {
+        s == null -> "Ca să o poți și asculta"
+        s.running -> if (s.pages > 0) "Pagina ${s.done} din ${s.pages}. Poți închide aplicația." else "Începe în curând"
+        s.empty -> "Nu am găsit destul text pe pagini"
+        s.failed -> "Nu a mers. Atinge ca să încerci din nou."
+        else -> "Gata"
+    }
+    LinkRow(Icons.Rounded.DocumentScanner, if (s?.running == true) "Recunosc textul" else "Recunoaște textul", text) { if (s?.running != true) TextScan.start(app, id) }
+}
 
 @Composable
 private fun DownloadRow(book: Book, open: OpenBook?, settings: Settings, onClick: () -> Unit) {

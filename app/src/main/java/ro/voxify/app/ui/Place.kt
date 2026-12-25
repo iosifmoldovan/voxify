@@ -109,7 +109,7 @@ fun VoxifyApp.keep(book: Book, place: Place, end: Position?) {
     if (player.isLoaded(book.id)) player.follow(place.position)
     val stored = end ?: place.position
     place.wrote(stored)
-    scope.launch { library.moveTo(book.id, stored, Source.EYES) }
+    scope.launch { library.moveTo(book.id, stored, Source.EYES, book.hasText) }
 }
 
 /** The position that counts the whole book as read. A scanned book has pages instead of text. */

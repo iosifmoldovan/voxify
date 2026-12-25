@@ -1,5 +1,9 @@
 package ro.voxify.app
 
+import android.net.Uri
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.async
@@ -19,6 +23,8 @@ import ro.voxify.app.data.NoteKind
 import ro.voxify.app.data.Source
 import ro.voxify.core.Backup
 import ro.voxify.core.Lang
+import ro.voxify.core.OcrLine
+import ro.voxify.core.OcrPage
 import ro.voxify.core.Position
 import ro.voxify.core.SkipReason
 
@@ -117,6 +123,41 @@ class LibraryTest {
         assertEquals("gând", other.run { other.library.notes.first() }.single().text)
         assertEquals(Position(0, 1), other.run { other.db.books().get(again.id)!! }.position)
         assertEquals(world.run { world.library.days.first() }.single().readChars, other.run { other.library.days.first() }.single().readChars)
+    }
+
+    @Test fun `a scanned book can be listened to once its text is recognised`() {
+        PDFBoxResourceLoader.init(context)
+        val file = File(context.cacheDir, "scan.pdf")
+        PDDocument().use { doc -> repeat(3) { doc.addPage(PDPage()) }; doc.save(file) }
+        val scanned = ArrayList<String>()
+        val library = Library(context, world.db, world.scope, onScanned = { scanned += it })
+        library.importAll(listOf(Uri.fromFile(file)))
+        val id = (world.run { library.importResults.first() } as ImportResult.Done).bookId
+        assertEquals(listOf(id), scanned)
+        world.run { library.moveTo(id, Position(0, 1), Source.EYES, hasText = false) }
+
+        val pages = List(3) { p -> OcrPage(612f, 792f, List(20) { r -> OcrLine("Pagina are aici rândul acesta cu destul text ${"abcdefghijklmnopqrst"[r]}$p.", 70f, 100f + r * 16, 400f, 111f + r * 16) }) }
+        assertFalse(world.run { library.addText(id, List(3) { OcrPage(612f, 792f, emptyList()) }) })
+        assertTrue(world.run { library.addText(id, pages) })
+        val book = world.run { world.db.books().get(id)!! }
+        val open = world.run { library.open(id)!! }
+        assertTrue(book.hasText)
+        assertEquals(open.index.total, book.totalChars)
+        assertEquals(1, open.content.chapters[book.chapter].blocks[book.block].page)
+        assertTrue(open.chunks(0).isNotEmpty())
+        // The pages screen may still save its last page.
+        world.run { library.moveTo(id, Position(0, 2), Source.EYES, hasText = false) }
+        assertEquals(book.position, world.run { world.db.books().get(id)!! }.position)
+    }
+
+    @Test fun `own pronunciations are heard as soon as they change`() {
+        var words = emptyMap<String, String>()
+        val book = world.book(world.text("g.txt", "Spurgeon a predicat la Londra în fața multor oameni."))
+        val library = Library(context, world.db, world.scope, { words })
+        assertTrue("Spurgeon" in world.run { library.open(book.id)!! }.chunks(0)[0].spoken)
+        words = mapOf("Spurgeon" to "Spărgin")
+        world.run { library.respell() }
+        assertTrue("Spărgin" in world.run { library.open(book.id)!! }.chunks(0)[0].spoken)
     }
 
     @Test fun `folders left by an interrupted import are removed at the next start`() {

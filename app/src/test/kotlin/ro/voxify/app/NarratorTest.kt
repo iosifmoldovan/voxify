@@ -24,6 +24,7 @@ import ro.voxify.app.voice.CloudException
 import ro.voxify.app.voice.CloudProblem
 import ro.voxify.app.voice.GoogleVoice
 import ro.voxify.app.voice.Narrator
+import ro.voxify.core.Lang
 
 @RunWith(RobolectricTestRunner::class)
 class NarratorTest {
@@ -87,6 +88,16 @@ class NarratorTest {
         server.enqueue(spoken())
         assertTrue(world.run { narrator.audio(open, open.chunks(0)[0]) }.natural)
         assertNull(narrator.problem.value)
+    }
+
+    @Test fun `voices are compared on the same text and paid for once`() {
+        repeat(2) { server.enqueue(spoken()) }
+        val text = "Un pasaj de încercat."
+        world.run { narrator.preview(text, Lang.RO, "Kore"); narrator.preview(text, Lang.RO, "Kore"); narrator.preview(text, Lang.RO, "Puck") }
+        assertEquals(2, server.requestCount)
+        assertEquals(2L * text.length, used() - usedBefore)
+        assertTrue("Chirp3-HD-Kore" in server.takeRequest().body!!.utf8())
+        assertTrue(world.run { narrator.preview(text, Lang.RO, null) }.length() > 0)
     }
 
     @Test fun `no internet falls back to the phone`() {

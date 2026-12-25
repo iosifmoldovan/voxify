@@ -41,7 +41,10 @@ import ro.voxify.core.EpubParser
 import ro.voxify.core.Language
 import ro.voxify.core.Lang
 import ro.voxify.core.Narration
+import ro.voxify.core.OcrPage
+import ro.voxify.core.OcrPages
 import ro.voxify.core.PdfCleaner
+import ro.voxify.core.PdfOutlineItem
 import ro.voxify.core.Position
 import ro.voxify.core.ProtectedBookException
 import ro.voxify.core.ReadingPlan
@@ -49,14 +52,14 @@ import ro.voxify.core.TxtParser
 import ro.voxify.core.UnreadableBookException
 
 /** A book opened for reading or listening. */
-class OpenBook(val id: String, val content: BookContent) {
+class OpenBook(val id: String, val content: BookContent, private val words: Map<String, String> = emptyMap()) {
     val index = BookIndex(content)
     private val chunks = HashMap<Int, List<Chunk>>()
 
     @Synchronized
-    fun chunks(chapter: Int): List<Chunk> = chunks.getOrPut(chapter) { Narration.chunks(content, chapter, MAX_CHUNK) }
+    fun chunks(chapter: Int): List<Chunk> = chunks.getOrPut(chapter) { Narration.chunks(content, chapter, MAX_CHUNK, words) }
 
-    private companion object { const val MAX_CHUNK = 480 }
+    private companion object { const val MAX_CHUNK = 800 }
 }
 
 data class ImportProgress(val name: String, val progress: Float?)
@@ -71,7 +74,15 @@ enum class Source { EYES, EARS }
 /** [missing] are books that are in the backup but not in the library. */
 class RestoreResult(val books: Int, val notes: Int, val missing: List<String>)
 
-class Library(private val context: Context, private val db: VoxifyDb, private val scope: CoroutineScope) {
+class Library(
+    private val context: Context,
+    private val db: VoxifyDb,
+    private val scope: CoroutineScope,
+    /** How the reader wants certain words to be said. */
+    private val words: suspend () -> Map<String, String> = { emptyMap() },
+    /** Called with every new book that is only pictures of pages. */
+    private val onScanned: (String) -> Unit = {},
+) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val root = File(context.filesDir, "books")
     private val loadLock = Mutex()
@@ -104,7 +115,7 @@ class Library(private val context: Context, private val db: VoxifyDb, private va
     suspend fun open(id: String): OpenBook? = loadLock.withLock {
         opened[id] ?: withContext(Dispatchers.IO) {
             val file = File(dir(id), "content.json")
-            if (!file.exists()) null else OpenBook(id, json.decodeFromString<BookContent>(file.readText()))
+            if (!file.exists()) null else OpenBook(id, json.decodeFromString<BookContent>(file.readText()), words())
         }?.also { opened[id] = it }
     }
 
@@ -167,7 +178,7 @@ class Library(private val context: Context, private val db: VoxifyDb, private va
                 }
                 val book = parse(id, file, name, fingerprint)
                 db.books().insert(book)
-                ImportResult.Done(id, if (book.hasText) null else "PDF-ul conține doar poze ale paginilor. Îl poți citi, dar deocamdată nu îl poți asculta.")
+                ImportResult.Done(id, if (book.hasText) null else "PDF-ul conține poze ale paginilor. Recunosc textul acum; între timp îl poți citi, iar la final îl poți și asculta.")
             } catch (e: Throwable) {
                 dir.deleteRecursively()
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -175,6 +186,7 @@ class Library(private val context: Context, private val db: VoxifyDb, private va
             }
         }
         _import.value = null
+        if (result is ImportResult.Done && db.books().get(result.bookId)?.hasText == false) onScanned(result.bookId)
         results.send(result)
     }
 
@@ -259,8 +271,10 @@ class Library(private val context: Context, private val db: VoxifyDb, private va
     }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Carte"
 
     /** Saves the shared position; small steps forward count towards the reading plan, jumps do not. */
-    suspend fun moveTo(id: String, position: Position, source: Source) = moveLock.withLock {
+    suspend fun moveTo(id: String, position: Position, source: Source, hasText: Boolean? = null) = moveLock.withLock {
         val book = db.books().get(id) ?: return@withLock
+        // A page noted just before the text was recognised would now mean a paragraph.
+        if (hasText != null && hasText != book.hasText) return@withLock
         val done = place(book, position, System.currentTimeMillis()) ?: return@withLock
         val step = done - book.doneChars
         if (step in 1..MAX_STEP) {
@@ -297,10 +311,44 @@ class Library(private val context: Context, private val db: VoxifyDb, private va
             temp.writeText(json.encodeToString(BookContent.serializer(), content))
             temp.renameTo(target)
         }
-        val fresh = OpenBook(id, content)
+        val fresh = OpenBook(id, content, words())
         loadLock.withLock { opened[id] = fresh }
         db.books().get(id)?.takeIf { it.hasText }?.let { db.books().resize(id, fresh.index.total, fresh.index.charsBefore(it.position)) }
         revision.value++
+    }
+
+    /** Pronunciations have changed; open books say them the new way from here on. */
+    suspend fun respell() {
+        loadLock.withLock { opened.clear() }
+        revision.value++
+    }
+
+    /** Gives a scanned book the text recognised on its [pages]. False when they hold too little of it. */
+    suspend fun addText(id: String, pages: List<OcrPage>, outline: List<PdfOutlineItem> = emptyList()): Boolean = editLock.withLock {
+        val book = db.books().get(id) ?: return@withLock false
+        if (book.hasText) return@withLock true
+        val content = withContext(Dispatchers.Default) {
+            val cleaner = PdfCleaner(OcrPages.toPdf(pages), outline)
+            if (!cleaner.hasText) return@withContext null
+            val lang = Language.detect(cleaner.sample)
+            BookContent(book.title, book.author, lang, cleaner.clean(lang)).takeIf { BookIndex(it).total > 0 }
+        } ?: return@withLock false
+        store(id, content)
+        moveLock.withLock {
+            val now = db.books().get(id) ?: return@withLock
+            val index = BookIndex(content)
+            val at = if (now.block == 0) Position() else firstOn(content, now.block)
+            db.books().gainText(id, content.lang, index.total, index.charsBefore(at), at.chapter, at.block)
+        }
+        true
+    }
+
+    private fun firstOn(content: BookContent, page: Int): Position {
+        content.chapters.forEachIndexed { c, chapter ->
+            val b = chapter.blocks.indexOfFirst { (it.page ?: -1) >= page }
+            if (b >= 0) return Position(c, b)
+        }
+        return Position(content.chapters.lastIndex, content.chapters.last().blocks.lastIndex)
     }
 
     suspend fun describe(book: Book, title: String, author: String, lang: Lang) = editLock.withLock {
@@ -335,7 +383,7 @@ class Library(private val context: Context, private val db: VoxifyDb, private va
             Backup.APP, Backup.VERSION, System.currentTimeMillis(),
             db.books().all().first().map { b ->
                 BackupBook(
-                    b.fingerprint, b.title, b.author, b.position, b.openedAt, b.finishedAt, b.goalDeadline, b.goalMinutes,
+                    b.fingerprint, b.title, b.author, b.position, b.openedAt, b.finishedAt, b.hasText, b.goalDeadline, b.goalMinutes,
                     notes[b.id].orEmpty().map { BackupNote(it.kind.name, it.chapter, it.block, it.start, it.endBlock, it.end, it.quote, it.text, it.color, it.createdAt) },
                     days[b.id].orEmpty().map { BackupDay(it.day, it.readChars, it.heardChars) },
                 )
@@ -363,7 +411,7 @@ class Library(private val context: Context, private val db: VoxifyDb, private va
             if (book.goal == null) db.books().setGoal(book.id, saved.goalDeadline, saved.goalMinutes)
             if (book.finishedAt == null && saved.finishedAt != null) db.books().finish(book.id, saved.finishedAt)
             val at = saved.openedAt
-            if (at != null && at > (book.openedAt ?: 0)) moveLock.withLock { place(book, saved.position, at) }
+            if (at != null && at > (book.openedAt ?: 0) && saved.hasText == book.hasText) moveLock.withLock { place(book, saved.position, at) }
         }
         RestoreResult(backup.books.size - missing.size, notes, missing)
     }

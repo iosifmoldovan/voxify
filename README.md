@@ -66,6 +66,21 @@ Google bills per character after a free monthly amount ([pricing](https://cloud.
 
 The app has no AI key of its own. Keys and tokens are encrypted on the phone and are not included in backups. Signing in with ChatGPT follows OpenAI's [sign-in for open-source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source); before publishing the app to others, check with OpenAI that it may use it. Claude subscriptions cannot be used by other apps, so there Voxify takes an API key or hands the question to the Claude app.
 
+## iPad, iPhone and Mac
+
+The app for Apple devices is in `apple/`. It compiles the same files as the Android app (Kotlin Multiplatform and Compose Multiplatform), so a change to a screen or to the reading rules reaches both.
+
+- `apple/core`: the core, with stand-ins for the parts of Java it uses. Its tests run on Apple's own engine too.
+- `apple/app/src/iosMain/kotlin/android`, `androidx`, `net`: small stand-ins for the parts of Android that the shared screens use.
+- `apple/app/src/iosMain/kotlin/voxify`: what Apple does in a way of its own: PDF pages (PDFKit), voices and dictation, handwriting and scanned pages (Vision), the lock screen, the Keychain, reminders, export.
+- `apple/ios`: the Xcode project (`cd apple/ios && xcodegen`), a little Swift, the share extension, and the walk through the screens.
+
+On a Mac: `brew install xcodegen`, then the line above, then open `Voxify.xcodeproj` and run.
+
+The build server works on pushes to the branch `ios`. Words in the commit message ask for the parts that need a Mac: `[mac]` walks through the app on a simulated iPad and prints pictures into the log, `[ipa]` makes the finished app without a signature, `[testflight]` signs it and sends it to TestFlight. The last one needs an Apple Developer account, the identifiers `ro.voxify.app` and `ro.voxify.app.share` with the app group `group.ro.voxify.app`, an app record in App Store Connect, and these repository secrets: `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`.
+
+What differs from Android: translations and definitions open as web pages (Apple's translation has no Romanian), and downloads and reading of scanned pages pause when the system stops the app and go on when it is opened again.
+
 ## Structure
 
 - `core`: plain Kotlin with no Android code. Book parsing, text clean-up, what to say and how, and the reading plan. Kept separate so that an iPhone version could reuse it.

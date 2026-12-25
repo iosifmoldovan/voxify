@@ -67,3 +67,42 @@ jobs:
       - name: Show the screens
         if: always()
         run: for f in shots/*.jpg; do [ -e "$f" ] && base64 -b 6000 -i "$f" | sed "s|^|SCREEN $(basename "$f") |"; done; true
+
+  # The finished app without a signature. It installs on no device as it is; it shows that the finished build works.
+  unsigned:
+    needs: check
+    if: contains(github.event.head_commit.message, '[ipa]')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps: &prepare
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      - run: brew install xcodegen && cd apple/ios && xcodegen
+      - run: apple/ios/finished.sh
+        env:
+          TEAM: ${{ contains(github.event.head_commit.message, '[testflight]') && secrets.APPLE_TEAM_ID || '' }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          BUILD: ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Voxify-iPad
+          path: "*.ipa"
+          if-no-files-found: ignore
+
+  # Sends the app to TestFlight. Needs an Apple Developer account and the four secrets named above.
+  testflight:
+    needs: check
+    if: contains(github.event.head_commit.message, '[testflight]')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps: *prepare

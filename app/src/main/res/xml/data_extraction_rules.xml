@@ -6,6 +6,7 @@
         <exclude domain="file" path="books/" />
         <exclude domain="file" path="pictures/" />
         <exclude domain="file" path="voice-notes/" />
+        <exclude domain="file" path="voices/" />
         <exclude domain="database" path="." />
     </cloud-backup>
     <!-- Moving to a new phone copies everything except the key, which is sealed to the old phone. -->

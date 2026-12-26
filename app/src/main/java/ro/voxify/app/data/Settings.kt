@@ -28,6 +28,7 @@ import ro.voxify.app.AppLanguage
 import ro.voxify.app.ai.AiService
 import ro.voxify.app.ai.Assistant
 import ro.voxify.app.ai.ChatGptAccount
+import ro.voxify.core.Lang
 import ro.voxify.core.Position
 
 enum class Appearance { SYSTEM, LIGHT, DARK }
@@ -40,6 +41,8 @@ enum class ReaderFont { LITERATA, ATKINSON, SYSTEM }
 
 data class Settings(
     val naturalVoice: Boolean = true,
+    /** Without the Google voice: Liana, which runs on the phone, instead of the phone's own voice. */
+    val liana: Boolean = false,
     val hasGoogleKey: Boolean = false,
     val voice: String = "Charon",
     val monthlyLimit: Long = 950_000,
@@ -87,6 +90,9 @@ data class Settings(
     /** Which secrets are kept, by name. */
     val secrets: Set<String> = emptySet(),
 ) {
+    /** Liana knows only Romanian; other books stay with the phone's voice. */
+    fun readsWithLiana(lang: Lang) = !naturalVoice && liana && lang == Lang.RO
+
     /** True when questions can be asked. */
     val hasAi get() = when (ai) { AiService.NONE -> false; AiService.CLAUDE_APP -> true; AiService.CHATGPT -> ChatGptAccount.ACCOUNT in secrets; AiService.OPENAI_KEY -> Assistant.OPENAI in secrets; AiService.CLAUDE_KEY -> Assistant.CLAUDE in secrets }
 }
@@ -101,6 +107,7 @@ interface Vault {
 class SettingsStore(private val context: Context, private val vault: Vault = KeyVault) {
     private object K {
         val natural = booleanPreferencesKey("natural")
+        val liana = booleanPreferencesKey("liana")
         val key = stringPreferencesKey("google_key")
         val voice = stringPreferencesKey("voice")
         val limit = longPreferencesKey("limit")
@@ -147,6 +154,7 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val d = Settings()
         return Settings(
             naturalVoice = p[K.natural] ?: d.naturalVoice,
+            liana = p[K.liana] ?: d.liana,
             hasGoogleKey = !p[K.key].isNullOrEmpty(),
             voice = p[K.voice] ?: d.voice,
             monthlyLimit = p[K.limit] ?: d.monthlyLimit,
@@ -187,6 +195,7 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         context.store.edit { p ->
             val s = change(read(p))
             p[K.natural] = s.naturalVoice
+            p[K.liana] = s.liana
             p[K.voice] = s.voice
             p[K.limit] = s.monthlyLimit
             p[K.speed] = s.speed

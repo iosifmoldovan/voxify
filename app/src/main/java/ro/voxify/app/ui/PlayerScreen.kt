@@ -107,6 +107,7 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
     val app = LocalContext.current.app
     val now = app.player.now.collectAsStateWithLifecycle().value
     val problem by app.narrator.problem.collectAsStateWithLifecycle()
+    val lianaProblem by app.narrator.lianaProblem.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     var car by rememberSaveable { mutableStateOf(false) }
     val message = LocalMessage.current
@@ -131,7 +132,7 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to glow, 0.62f to page)).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         PlayerBar(nav, now?.title.orEmpty(), now?.author.orEmpty(), now != null, { car = true }) { sheet = "chapters" }
         when {
-            now != null -> PlayerBody(now, book, settings, problem?.message, onSheet = { sheet = it }, onSettings = { nav.navigate("settings") { launchSingleTop = true } }, onRead = dropUnlessResumed { nav.popBackStack(); nav.reader(now.bookId) })
+            now != null -> PlayerBody(now, book, settings, problem?.message ?: lianaProblem, onSheet = { sheet = it }, onSettings = { nav.navigate("settings") { launchSingleTop = true } }, onRead = dropUnlessResumed { nav.popBackStack(); nav.reader(now.bookId) })
             failed -> Box(Modifier.weight(1f).padding(36.dp), contentAlignment = Alignment.Center) {
                 Text(tr("Nu am putut pregăti cartea. Închide și încearcă din nou.", "The book couldn't be prepared. Close and try again."), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -249,7 +250,7 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
     val ear = MaterialTheme.colorScheme.tertiary
     val progress = dragging ?: if (now.chapterMs == 0L) 0f else (now.elapsedMs.toFloat() / now.chapterMs).coerceIn(0f, 1f)
     Column(modifier.padding(horizontal = 20.dp)) {
-        val notice = now.error ?: problem.takeIf { !now.recorded } ?: tr("Adaugă o cheie Google în Setări ca să asculți cu vocea naturală.", "Add a Google key in Settings to listen with the natural voice.").takeIf { settings.naturalVoice && !settings.hasGoogleKey && !now.natural }.takeIf { !now.recorded }
+        val notice = now.error ?: problem.takeIf { !now.recorded } ?: tr("Alege în Setări o voce mai naturală: Liana, gratuită, sau Google, cu o cheie.", "Choose a more natural voice in Settings: Liana, free, or Google, with a key.").takeIf { settings.naturalVoice && !settings.hasGoogleKey && !now.natural }.takeIf { !now.recorded }
         if (notice != null) Surface(onSettings, Modifier.fillMaxWidth().padding(bottom = 14.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(notice, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }

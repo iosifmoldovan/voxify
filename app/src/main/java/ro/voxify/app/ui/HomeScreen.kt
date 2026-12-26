@@ -99,9 +99,9 @@ fun greeting(hour: Int): String = when (hour) {
 @Composable
 private fun VoiceCard(onSettings: () -> Unit, onPhone: () -> Unit) = Card(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
     Text(tr("Vrei o voce ca de audiobook?", "Want an audiobook voice?"), style = MaterialTheme.typography.titleMedium)
-    Text(tr("Pune o singură dată cheia Google și cărțile tale sunt citite de o voce naturală. Până atunci citește vocea telefonului.", "Enter your Google key once and a natural voice reads your books. Until then, the phone's voice reads them."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(tr("Liana HD este gratuită și citește în română fără internet, după o descărcare. Vocile Google cer o cheie. Până alegi, citește vocea telefonului.", "Liana HD is free and reads Romanian without internet, after one download. The Google voices need a key. Until you choose, the phone's voice reads."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Button(onSettings) { Text(tr("Pune cheia", "Enter the key")) }
+        Button(onSettings) { Text(tr("Alege vocea", "Choose a voice")) }
         TextButton(onPhone) { Text(tr("Nu, mulțumesc", "No, thanks")) }
     }
 }

@@ -23,6 +23,7 @@ mlkitScanner = "16.0.0"
 mlkitInk = "19.0.0"
 mlkitTranslate = "17.0.3"
 browser = "1.10.0"
+onnxruntime = "1.32.0"
 robolectric = "4.18.1"
 junit = "4.13.2"
 androidxTest = "1.7.0"
@@ -60,6 +61,7 @@ coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" 
 mlkit-ink = { module = "com.google.mlkit:digital-ink-recognition", version.ref = "mlkitInk" }
 mlkit-translate = { module = "com.google.mlkit:translate", version.ref = "mlkitTranslate" }
 browser = { module = "androidx.browser:browser", version.ref = "browser" }
+onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 mlkit-scanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "mlkitScanner" }
 mlkit-text = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitText" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }

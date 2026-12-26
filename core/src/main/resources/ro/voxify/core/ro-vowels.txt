@@ -1,0 +1,197 @@
+^ae ae ˈaɪe
+^ai ˈaɪ
+^aie aɪˈe
+^ao ao
+^au aʊ au aˈu ˈau
+^eu eu
+^ia jˈa ja
+^ia$ jˈa
+^iau jaˈu
+^ie je jˈe
+^ie$ jˈe
+^iei$ jˈeɪ
+^ii ˈiɪ
+^io jo jˈo
+^io$ jˈo
+^ioa jɔˈa
+^iu ju jˈu
+^oa ˈɔa ɔa
+^oaia$ ˈɔaja
+^oaie$ ˈɔaje
+^oi ˈoj
+^ou ˈoʊ
+^oua$ ˈoʊa
+^ouă oʊˈə
+^ouă$ ˈoʊə
+^ui uɪ ˈuɪ
+ae aˈe ae
+ae$ ˈae
+ai aɪ ˈaɪ aˈi
+ai$ ˈaɪ
+aia ajˈa
+aia$ ˈaja
+aie aɪˈe aɪe
+aie$ ˈaɪe
+aii$ ˈaɪi
+aio aɪˈo aɪo
+aioa ajɔˈa
+aiu ˈaɪu
+ao aˈo ao
+ao$ ˈao
+au aˈu ˈaʊ au aʊ ˈau
+au$ ˈaʊ
+aua$ ˈaʊa
+aî aɨ
+ea ˈea ea eˈa
+ea$ ea ˈea
+ea$s ea ˈea
+eaei$ eˈaeɪ
+eai$ ˈeai
+eai$s ˈeai
+eaius ˈeaju
+eao eaˈo
+eas ˈea ea
+eau eaˈu eaw
+eau$ ˈeaw
+eau$s ˈeaw
+eaua$ ˈeawa
+ee eˈe ee
+ee$ ˈee
+ee$s ˈee
+eea eˈea
+eea$ ˈeea
+eea$s ˈeɪa
+eeas ˈeɪa
+eei$ ˈeeɪ
+ees eˈe
+ei ei eˈi ˈeɪ ˈei
+ei$ eɪ ˈeɪ
+ei$s eɪ
+eia ejˈa
+eia$ ˈeja ejˈa
+eias ˈeja
+eiau$ ejˈaʊ
+eie ejˈe eje ˈeɪe ˈeje
+eie$ ˈeje
+eii$ ˈeiɪ
+eii$s ˈeiɪ
+eio ejˈo
+eioa ejɔˈa
+eis ei
+eiu eˈiʊ
+eius ˈeiʊ
+eo eo ˈeo
+eo$ eo ˈeo
+eoa eoˈa
+eoaie$ eoˈaje
+eoi$ eˈoj
+eos eo
+eu eu ˈeu eˈu
+eu$ ˈeʊ
+eu$s ˈeʊ
+eui ewi
+eus ˈeu eˈu
+eâ eˈɨ
+eî eɨ eˈɨ
+eă eˈə
+ia jˈa ja
+ia$ ja ˈiʲa jˈa iʲˈa
+ia$s ˈiʲa ja jˈa
+iai$ jˈaɪ
+ias jˈa ja
+iau$ jˈaʊ
+ie jˈe je ˈiʲe
+ie$ je ˈiʲe iʲe jˈe
+ie$s ˈiʲe je
+iei ˈiʲeɪ
+iei$ ˈiʲeɪ iʲeɪ
+iei$s ˈiʲeɪ
+ies jˈe je
+ii ˈiɪ iɪ iʲˈi
+ii$ iɪ ˈiɪ
+ii$s iɪ ˈiɪ
+iii$ ˈiji
+iis ˈiɪ iɪ
+io jo jˈo iʲo
+io$ jo ˈiʲo
+ioa jɔˈa
+ioas ˈɔa jɔˈa ɔa
+ios ˈo o jˈo jo
+iou joˈu jˈoʊ
+iu jˈu ˈiʊ ju
+iu$ iʊ ju ˈiʊ
+iu$s ˈiʲu iʊ
+iua$ ˈiwa
+iuis juˈi
+ius ˈu u ˈiʲu jˈu iʲˈu ˈiʊ ju
+oa ˈɔa ɔa
+oai ˈɔaj
+oaia$ ˈɔaja
+oaie ɔajˈe
+oaie$ ˈɔaje
+oe oˈe oe
+oe$ ˈoe
+oei oˈei
+oi oˈi oi ˈoi ˈoɪ ˈoj
+oi$ ˈoj
+oia ojˈa oja
+oia$ ˈoja ojˈa
+oiai$ ojˈaɪ
+oiau$ ojˈaʊ
+oie ojˈe oje
+oie$ ˈoje
+oii$ ˈoiɪ
+oio ojˈo
+oioa ojɔˈa
+oiu oˈiʊ
+oo oo oˈo
+ou oˈu ˈoʊ oʊ
+ou$ ˈoʊ
+oua oʊˈa
+oua$ ˈoʊa
+oue oʊˈe
+ouă ˈouə oʊə
+ouă$ ˈoʊə ˈouə
+ua wˈa wa
+ua$ wa wˈa
+uai$ wˈaɪ
+uau$ wˈaʊ
+ue wˈe we
+ue$ we
+uea wˈea
+ui wˈi wi ui uˈi ˈuɪ
+ui$ uɪ ˈuɪ wˈi
+uia wjˈa
+uia$ ujˈa
+uiai$ wjˈaɪ
+uiau$ wjˈaʊ
+uie wiʲˈe wiʲe wˈiʲe
+uie$ wiʲe wˈiʲe
+uii$ wiɪ
+uo wˈo
+uo$ wˈo
+uoa wˈɔa
+uu wˈu
+uu$ wu
+uâ wˈɨ
+uă wˈə
+âi ˈyɪ yɪ
+âi$ yɪ ˈyɪ
+âia yɪˈa
+âie yɪˈe
+âie$ yɪe
+âiu ˈyɪu
+âu ˈyʊ
+âu$ yʊ
+ăi əˈi əi ˈəɪ
+ăi$ əɪ ˈəɪ əˈi
+ăia əjˈa
+ăia$ əjˈa
+ăiai$ əjˈaɪ
+ăiau$ əjˈaʊ
+ăie əjˈe əje
+ăie$ əɪe
+ăii$ ˈəiɪ
+ăio əjˈo
+ău əu əʊ ˈəʊ əˈu
+ău$ ˈəʊ

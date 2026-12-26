@@ -51,6 +51,8 @@ import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
 import ro.voxify.app.tr
 import ro.voxify.app.voice.CloudException
+import ro.voxify.app.voice.ModelStatus
+import ro.voxify.app.voice.Narrator
 import ro.voxify.app.voice.naturalVoices
 import ro.voxify.core.Lang
 import ro.voxify.core.Position
@@ -78,6 +80,7 @@ fun VoicesScreen(bookId: String?, nav: NavHostController, settings: Settings) {
     var playing by remember { mutableStateOf<String?>(null) }
     var preparing by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    val liana = lianaStatus()
     val passage by produceState<Passage?>(null, bookId) {
         val book = (if (bookId != null) app.db.books().get(bookId) else app.db.books().lastOpened())?.takeIf { it.hasText }
         val open = book?.let { b -> try { app.library.open(b.id) } catch (_: IOException) { null } }
@@ -123,14 +126,26 @@ fun VoicesScreen(bookId: String?, nav: NavHostController, settings: Settings) {
                         Text(p.text, Modifier.fillMaxWidth().padding(16.dp), style = MaterialTheme.typography.bodyLarge.copy(fontFamily = Literata))
                     }
                     Text(
-                        tr("Atinge play ca să auzi pasajul și alege vocea care îți place. Prima ascultare a fiecărei voci Google consumă ${characters(p.text.length.toLong())} din limita lunară.", "Tap play to hear the passage and choose the voice you like. The first listen of each Google voice uses ${characters(p.text.length.toLong())} of the monthly limit."),
+                        if (!settings.hasGoogleKey) tr("Atinge play ca să auzi pasajul și alege vocea care îți place.", "Tap play to hear the passage and choose the voice you like.")
+                        else tr("Atinge play ca să auzi pasajul și alege vocea care îți place. Prima ascultare a fiecărei voci Google consumă ${characters(p.text.length.toLong())} din limita lunară.", "Tap play to hear the passage and choose the voice you like. The first listen of each Google voice uses ${characters(p.text.length.toLong())} of the monthly limit."),
                         Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
             item {
-                VoiceRow(tr("Vocea telefonului", "Phone voice"), !settings.naturalVoice, playing == PHONE, preparing == PHONE, { play(PHONE, null) }) {
-                    app.scope.launch { app.settings.update { it.copy(naturalVoice = false) } }
+                VoiceRow(tr("Vocea telefonului", "Phone voice"), !settings.naturalVoice && !settings.liana, playing == PHONE, preparing == PHONE, { play(PHONE, null) }) {
+                    app.scope.launch { app.settings.update { it.copy(naturalVoice = false, liana = false) } }
+                }
+            }
+            if (passage?.lang == Lang.RO) item {
+                val reads = !settings.naturalVoice && settings.liana
+                if (liana == ModelStatus.Ready) VoiceRow("$LIANA_NAME · " + tr("femeie", "woman"), reads, playing == Narrator.LIANA, preparing == Narrator.LIANA, { play(Narrator.LIANA, Narrator.LIANA) }) {
+                    app.scope.launch { app.settings.update { it.copy(naturalVoice = false, liana = true) } }
+                } else Column {
+                    Text(LIANA_NAME, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text(lianaText, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LianaPanel(liana, reads, null)
+                    HorizontalDivider(Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
             if (!settings.hasGoogleKey) item { Text(tr("Pentru vocile Google adaugă întâi cheia în Setări.", "For the Google voices, add your key in Settings first."), Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }

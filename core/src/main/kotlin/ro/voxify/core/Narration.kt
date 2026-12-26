@@ -90,13 +90,27 @@ object Sentences {
     }
 }
 
-/** One sentence as it sits on the page, with the size of its share of the recorded chunk. */
-data class Segment(val block: Int, val start: Int, val end: Int, val weight: Int)
+/** One sentence as it sits on the page, with the size of its share of the recorded chunk and the length of what is said for it. */
+data class Segment(val block: Int, val start: Int, val end: Int, val weight: Int, val said: Int = weight)
+
+/** How long the pieces sent to a voice are. A voice that takes its time to answer wants short ones. */
+class ChunkSize(/** Never more than this in one piece. */ val max: Int, /** Sentences are gathered up to here; one sentence may be longer. */ val target: Int = max, /** The same for the first two pieces of a chapter. */ val opening: Int = 400, val sentencePause: Int = Narration.PAUSE_SENTENCE)
 
 /** The unit that is sent to a voice and cached as one audio file. */
 data class Chunk(val chapter: Int, val segments: List<Segment>, val spoken: String, val pauseMs: Int, /** The length of a finished recording. */ val audioMs: Long? = null) {
     private val totalWeight = segments.sumOf { it.weight }.coerceAtLeast(1)
     val start: Position get() = segments.first().let { Position(chapter, it.block, it.start) }
+
+    /** What is said for each of [segments], with the silence that follows it inside the chunk. */
+    fun parts(sentencePause: Int): List<Pair<String, Int>> {
+        var at = 0
+        return segments.map { s ->
+            val end = (at + s.said).coerceAtMost(spoken.length)
+            val text = spoken.substring(at.coerceAtMost(end), end)
+            at = end + 1
+            text to when (spoken.getOrNull(end)) { null -> 0; '\n' -> Narration.PAUSE_PARAGRAPH; else -> sentencePause }
+        }
+    }
 
     private val keys = HashMap<String, String>()
 
@@ -118,14 +132,10 @@ data class Chunk(val chapter: Int, val segments: List<Segment>, val spoken: Stri
         return segments.last()
     }
 
-    fun fractionOf(position: Position): Float {
-        var before = 0
-        for (s in segments) {
-            if (position.block < s.block || (position.block == s.block && position.offset < s.end)) return before.toFloat() / totalWeight
-            before += s.weight
-        }
-        return 0f
-    }
+    /** The sentence that [position] lies in, or the next one; -1 past the end. */
+    fun indexOf(position: Position): Int = segments.indexOfFirst { position.block < it.block || (position.block == it.block && position.offset < it.end) }
+
+    fun fractionOf(position: Position): Float = segments.take(indexOf(position).coerceAtLeast(0)).sumOf { it.weight }.toFloat() / totalWeight
 
     companion object {
         const val CHARS_PER_SECOND = 14.5f
@@ -141,14 +151,17 @@ object Narration {
     }
 
     /** No chunk says more than [maxChars] characters, because voices refuse longer requests. */
-    fun chunks(content: BookContent, chapter: Int, maxChars: Int, words: Map<String, String> = emptyMap()): List<Chunk> {
+    fun chunks(content: BookContent, chapter: Int, maxChars: Int, words: Map<String, String> = emptyMap()): List<Chunk> = chunks(content, chapter, ChunkSize(maxChars), words)
+
+    fun chunks(content: BookContent, chapter: Int, size: ChunkSize, words: Map<String, String> = emptyMap()): List<Chunk> {
+        val maxChars = size.max
         val blocks = content.chapters[chapter].blocks
         val speech = SpeechText(content.lang, words)
         val out = ArrayList<Chunk>()
         var segments = ArrayList<Segment>()
         val spoken = StringBuilder()
         // A long passage has a better melody but takes longer to make, so a chapter opens with short ones.
-        fun limit() = if (out.size < 2) minOf(maxChars, OPENING) else maxChars
+        fun limit() = if (out.size < 2) minOf(size.target, size.opening) else size.target
 
         fun flush(pause: Int) {
             if (segments.isNotEmpty()) out += Chunk(chapter, segments, spoken.toString(), pause)
@@ -169,7 +182,7 @@ object Narration {
                     // Badly made books put whole paragraphs inside heading tags.
                     val parts = if (block.text.length <= maxChars) whole else Sentences.split(block.text)
                     for ((range, text) in parts.flatMap { speakable(speech, block.text, it, maxChars, heading = true) }) {
-                        if (spoken.isNotEmpty() && spoken.length + text.length + 1 > maxChars) flush(PAUSE_SENTENCE)
+                        if (spoken.isNotEmpty() && spoken.length + text.length + 1 > maxChars) flush(size.sentencePause)
                         if (spoken.isNotEmpty()) spoken.append(' ')
                         spoken.append(text)
                         segments += Segment(b, range.first, range.last + 1, text.length)
@@ -181,10 +194,10 @@ object Narration {
             }
             var firstInBlock = true
             for ((range, text) in Sentences.split(block.text).mapNotNull { r -> (maxOf(r.first, block.opening)..r.last).takeIf { !it.isEmpty() } }.flatMap { speakable(speech, block.text, it, maxChars) }) {
-                if (spoken.isNotEmpty() && spoken.length + text.length + 1 > limit()) flush(if (firstInBlock) PAUSE_PARAGRAPH else PAUSE_SENTENCE)
+                if (spoken.isNotEmpty() && spoken.length + text.length + 1 > limit()) flush(if (firstInBlock) PAUSE_PARAGRAPH else size.sentencePause)
                 if (spoken.isNotEmpty()) spoken.append(if (firstInBlock) '\n' else ' ')
                 spoken.append(text)
-                segments += Segment(b, range.first, range.last + 1, text.length + if (firstInBlock) 6 else 0)
+                segments += Segment(b, range.first, range.last + 1, text.length + if (firstInBlock) 6 else 0, text.length)
                 firstInBlock = false
             }
             // Past this size a paragraph end is a good place to breathe, and keeps the first sound quick.
@@ -225,7 +238,6 @@ object Narration {
         return out
     }
 
-    private const val OPENING = 400
     private const val STEP_MS = 5_000
     const val PAUSE_SENTENCE = 120
     const val PAUSE_PARAGRAPH = 450

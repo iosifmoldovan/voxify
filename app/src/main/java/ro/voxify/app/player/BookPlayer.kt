@@ -121,7 +121,7 @@ class BookPlayer(
     private var sinceSaved = 0
     var settings = Settings()
         set(value) {
-            val voiceChanged = value.naturalVoice != field.naturalVoice || value.voice != field.voice || value.hasGoogleKey != field.hasGoogleKey
+            val voiceChanged = value.naturalVoice != field.naturalVoice || value.voice != field.voice || value.hasGoogleKey != field.hasGoogleKey || value.liana != field.liana
             field = value
             applySpeed()
             applySound()
@@ -229,7 +229,7 @@ class BookPlayer(
         }
     }
 
-    private fun OpenBook.earlier(at: Position, silentMs: Long) = if (settings.rewind) Rewind.from(chunks(at.chapter), at, Rewind.seconds(silentMs), content.audio != null) else at
+    private fun OpenBook.earlier(at: Position, silentMs: Long) = if (settings.rewind) Rewind.from(pieces(at.chapter), at, Rewind.seconds(silentMs), content.audio != null) else at
 
     /** Both are only for recordings: a voice made here is already as loud and as quick as it should be. */
     private fun applySound() {
@@ -334,9 +334,12 @@ class BookPlayer(
 
     private fun chapterRange() = loaded?.open?.content?.chapters?.indices ?: IntRange.EMPTY
 
+    /** Shorter for a voice that works on the phone. */
+    private fun OpenBook.pieces(chapter: Int) = chunks(chapter, short = settings.readsWithLiana(content.lang))
+
     /** The nearest chapter with something to say. Covers, contents pages and pictures have nothing. */
     private fun OpenBook.spoken(from: Int, step: Int): Int? =
-        generateSequence(from) { it + step }.takeWhile { it in content.chapters.indices }.firstOrNull { chunks(it).isNotEmpty() }
+        generateSequence(from) { it + step }.takeWhile { it in content.chapters.indices }.firstOrNull { pieces(it).isNotEmpty() }
 
     /** Where the voice can start for [at]; null when nothing is left to say from there on. */
     private fun OpenBook.placeFor(at: Position, back: Boolean = false): Position? {
@@ -352,11 +355,12 @@ class BookPlayer(
     private fun showChapter(target: Loaded, index: Int, start: () -> Spot) {
         loaded = target
         chapter = index
-        chunks = target.open.chunks(index)
+        chunks = target.open.pieces(index)
+        val short = settings.readsWithLiana(target.open.content.lang)
         val spot = start()
         move {
             player.setMediaSources(
-                chunks.indices.map { i -> part(target, index, sources.createMediaSource(MediaItem.fromUri("voxify://${target.book.id}/$index/$i"))) },
+                chunks.indices.map { i -> part(target, index, sources.createMediaSource(MediaItem.fromUri("voxify://${target.book.id}/$index/$i/${if (short) 1 else 0}"))) },
                 spot.chunk, spot.ms,
             )
             player.setPlaybackSpeed(speed)
@@ -411,6 +415,8 @@ class BookPlayer(
 
     private fun lengthOf(chunk: Chunk): Long = chunk.audioMs ?: loaded?.let { narrator.known(it.open, chunk, settings) }?.durationMs ?: chunk.estimatedMs()
     private fun spokenMs(chunk: Chunk): Long = (lengthOf(chunk) - chunk.pauseMs).coerceAtLeast(1)
+    /** When each sentence is over, from a voice that knows it; the others are judged by the length of the text. */
+    private fun endsOf(chunk: Chunk): List<Long>? = loaded?.let { narrator.known(it.open, chunk, settings) }?.endsMs?.takeIf { it.isNotEmpty() && it.size == chunk.segments.size }
     private fun chapterLength(): Long = chunks.sumOf(::lengthOf)
 
     private fun elapsed(): Long {
@@ -421,6 +427,8 @@ class BookPlayer(
 
     private fun spotOf(position: Position): Spot {
         val index = chunks.indexOfLast { it.start <= position }.coerceAtLeast(0)
+        val ends = endsOf(chunks[index])
+        if (ends != null) return Spot(index, chunks[index].indexOf(position).let { if (it <= 0) 0 else ends[it - 1] + 1 })
         val fraction = chunks[index].fractionOf(position)
         // Rounded up, or it would land at the end of the sentence before.
         return Spot(index, if (fraction == 0f) 0 else (spokenMs(chunks[index]) * fraction).toLong() + 1)
@@ -443,6 +451,7 @@ class BookPlayer(
 
     private fun currentSegment(): Segment? {
         val chunk = chunks.getOrNull(player.currentMediaItemIndex) ?: return null
+        endsOf(chunk)?.let { ends -> return chunk.segments[ends.indexOfFirst { player.currentPosition < it }.let { if (it < 0) ends.lastIndex else it }] }
         return chunk.segmentAt(player.currentPosition.toFloat() / spokenMs(chunk))
     }
 
@@ -617,13 +626,13 @@ class BookPlayer(
 
         override fun open(spec: DataSpec): Long {
             uri = spec.uri
-            val (chapter, index) = spec.uri.pathSegments.map { it.toInt() }
+            val (chapter, index, short) = spec.uri.pathSegments.map { it.toInt() }
             val sound = try {
                 runBlocking {
                     val open = library.open(spec.uri.host!!) ?: throw IOException("Book is gone")
                     val track = open.content.audio?.getOrNull(chapter)
                     if (track != null) library.recording(open.id, track.file)
-                    else narrator.audio(open, open.chunks(chapter).getOrNull(index) ?: throw IOException("Text changed")).file
+                    else narrator.audio(open, open.chunks(chapter, short == 1).getOrNull(index) ?: throw IOException("Text changed")).file
                 }
             } catch (e: InterruptedException) {
                 throw InterruptedIOException().apply { initCause(e) }

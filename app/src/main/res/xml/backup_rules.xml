@@ -4,5 +4,6 @@
     <exclude domain="file" path="books/" />
     <exclude domain="file" path="pictures/" />
     <exclude domain="file" path="voice-notes/" />
+    <exclude domain="file" path="voices/" />
     <exclude domain="database" path="." />
 </full-backup-content>

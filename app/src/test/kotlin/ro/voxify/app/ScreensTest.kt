@@ -88,6 +88,7 @@ import ro.voxify.app.data.Settings
 import ro.voxify.app.data.Source
 import ro.voxify.app.data.VoiceNotes
 import ro.voxify.app.ui.VoxifyRoot
+import ro.voxify.app.voice.LianaModel
 import ro.voxify.core.Position
 
 /** Opens every screen with a believable library. The pictures land in build/screens, to be looked at. */
@@ -275,6 +276,33 @@ class ScreensTest {
         run { app.settings.update { Settings() } }
         start(dark = false)
         shot("21-first-start")
+    }
+
+    @Test fun `the offline voice is offered, downloaded and chosen`() {
+        fun size(name: String, bytes: Long) = java.io.RandomAccessFile(File(context.filesDir, "voices/liana-high").apply { mkdirs() }.resolve(name), "rw").use { it.setLength(bytes) }
+        File(context.filesDir, "voices").deleteRecursively()
+        fill()
+        start(dark = false)
+        open { first(hasContentDescription("Setări")).performClick() }
+        open { text("Liana HD").performClick() }
+        shot("41-liana-offered")
+        val (settings, voice) = LianaModel.FILES
+        size(settings.name, settings.bytes)
+        size("${voice.name}.part", 47_000_000)
+        open { first(hasContentDescription("Înapoi")).performClick() }
+        open { first(hasContentDescription("Setări")).performClick() }
+        shot("42-liana-stopped")
+        text("Continuă").assertExists()
+        size(voice.name, voice.bytes)
+        open { first(hasContentDescription("Înapoi")).performClick() }
+        open { first(hasContentDescription("Setări")).performClick() }
+        open { text("Folosește").performClick() }
+        shot("43-liana-ready")
+        assertTrue(run { app.settings.now() }.readsWithLiana(ro.voxify.core.Lang.RO))
+        open { text("Compară vocile").performClick() }
+        shot("44-voices")
+        run { app.settings.update { it.copy(liana = false) } }
+        File(context.filesDir, "voices").deleteRecursively()
     }
 
     @Test fun `large letters still fit`() {

@@ -31,6 +31,7 @@ class NarratorTest {
     private val world = World()
     private val server = MockWebServer()
     private val phone = FakeVoice()
+    private val liana = FakeLiana()
     private val settings = freshSettings()
     private lateinit var narrator: Narrator
     private lateinit var open: OpenBook
@@ -45,7 +46,7 @@ class NarratorTest {
 
     @Before fun start() {
         server.start()
-        narrator = Narrator(context, settings, GoogleVoice(server.url("/v1/text:synthesize").toString()), phone, world.scope, world.library::dir)
+        narrator = Narrator(context, settings, GoogleVoice(server.url("/v1/text:synthesize").toString()), phone, world.scope, world.library::dir, liana)
         val book = world.book(world.text("n.txt", "Pe la 1848, dl. Popescu locuia la Iași.\n\nEra o seară liniștită de toamnă."))
         open = world.run { world.library.open(book.id)!! }
         world.run {
@@ -98,6 +99,43 @@ class NarratorTest {
         assertEquals(2L * text.length, used() - usedBefore)
         assertTrue("Chirp3-HD-Kore" in server.takeRequest().body!!.utf8())
         assertTrue(world.run { narrator.preview(text, Lang.RO, null) }.length() > 0)
+    }
+
+    private fun useLiana() = world.run { settings.update { it.copy(naturalVoice = false, liana = true) } }
+
+    @Test fun `liana reads on the phone, once for each passage, and the times survive a restart`() {
+        useLiana()
+        val chunk = open.chunks(0, short = true)[0]
+        val both = world.run { listOf(world.scope.async { narrator.audio(open, chunk) }, world.scope.async { narrator.audio(open, chunk) }).awaitAll() }
+        assertEquals(both[0].file, both[1].file)
+        assertEquals(chunk.segments.size, liana.said.size)
+        assertEquals(chunk.segments.size, both[0].endsMs.size)
+        assertEquals(both[0].durationMs, both[0].endsMs.last() + chunk.pauseMs)
+        val again = Narrator(context, settings, GoogleVoice("http://localhost:1/"), phone, world.scope, world.library::dir, liana)
+        assertEquals(both[0].endsMs, again.known(open, chunk, world.run { settings.now() })!!.endsMs)
+        assertEquals(0, server.requestCount)
+        assertTrue(phone.said.isEmpty())
+        assertEquals(usedBefore, used())
+    }
+
+    @Test fun `when liana cannot read the phone does, and never google`() {
+        useLiana()
+        val chunk = open.chunks(0, short = true)[0].copy(spoken = "Un pasaj nou.")
+        liana.failure = java.io.IOException("no memory")
+        assertFalse(world.run { narrator.audio(open, chunk) }.natural)
+        assertTrue(narrator.lianaProblem.value != null)
+        assertEquals(listOf("Un pasaj nou."), phone.said)
+        assertEquals(0, server.requestCount)
+        liana.failure = null
+        narrator.retryNow()
+        world.run { narrator.audio(open, chunk) }
+        assertNull(narrator.lianaProblem.value)
+        assertTrue(liana.said.isNotEmpty())
+        // Deleted while it was chosen.
+        liana.isReady = false
+        world.run { narrator.audio(open, chunk.copy(spoken = "Alt pasaj.")) }
+        assertEquals("Alt pasaj.", phone.said.last())
+        assertEquals(0, server.requestCount)
     }
 
     @Test fun `no internet falls back to the phone`() {

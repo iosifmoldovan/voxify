@@ -92,6 +92,7 @@ dependencies {
     implementation(libs.mlkit.ink)
     implementation(libs.mlkit.translate)
     implementation(libs.browser)
+    implementation(libs.onnxruntime)
 
     debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(platform(libs.compose.bom))

@@ -167,8 +167,11 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         LinkRow(Icons.Rounded.Search, tr("Caută în carte", "Search in the book"), tr("Un cuvânt, un nume sau o frază", "A word, a name or a phrase")) { searching = true }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        DownloadRow(book, open, settings) { downloading = true }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        // A voice that works on the phone has nothing to download for each book.
+                        if (!settings.readsWithLiana(book.lang)) {
+                            DownloadRow(book, open, settings) { downloading = true }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                         LinkRow(Icons.Rounded.RecordVoiceOver, tr("Ce sare vocea", "What the voice skips"), tr("Verifică și corectează", "Check and correct")) { nav.navigate("skipped/$id") }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         LinkRow(Icons.Rounded.GraphicEq, tr("Compară vocile", "Compare voices"), tr("Pe un pasaj din această carte", "On a passage from this book")) { nav.navigate("voices?book=$id") { launchSingleTop = true } }

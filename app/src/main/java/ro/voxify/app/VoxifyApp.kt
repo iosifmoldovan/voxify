@@ -21,6 +21,8 @@ import ro.voxify.app.data.VoxifyDb
 import ro.voxify.app.player.BookPlayer
 import ro.voxify.app.ui.InkPainter
 import ro.voxify.app.voice.GoogleVoice
+import ro.voxify.app.voice.LianaModel
+import ro.voxify.app.voice.LianaVoice
 import ro.voxify.app.voice.Narrator
 import ro.voxify.app.voice.PhoneVoice
 import ro.voxify.app.work.Downloads
@@ -46,7 +48,9 @@ class VoxifyApp : Application() {
     /** Book ids to the fingerprints of their files, for links that hold on every device. */
     @Volatile var fingerprints: Map<String, String> = emptyMap()
         private set
-    val narrator by lazy { Narrator(this, settings, GoogleVoice(), PhoneVoice(this), scope, library::dir) }
+    val narrator by lazy { Narrator(this, settings, GoogleVoice(), PhoneVoice(this), scope, library::dir, lianaVoice) }
+    val liana by lazy { LianaModel(this) }
+    val lianaVoice by lazy { LianaVoice(liana, scope) }
     val downloads by lazy { Downloads(this) }
     val player by lazy {
         BookPlayer(this, library, narrator, scope, db.books()::get, db.books()::lastOpened).also { p ->

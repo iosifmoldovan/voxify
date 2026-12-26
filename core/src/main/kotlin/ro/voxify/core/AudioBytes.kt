@@ -66,6 +66,16 @@ object AudioBytes {
         }
     }
 
+    /** Samples of one channel as a WAV file. */
+    fun wav(samples: ShortArray, hz: Int): ByteArray {
+        val length = samples.size * 2
+        val out = ByteBuffer.allocate(44 + length).order(ByteOrder.LITTLE_ENDIAN)
+        out.put("RIFF".toByteArray()).putInt(36 + length).put("WAVEfmt ".toByteArray()).putInt(16)
+        out.putShort(1).putShort(1).putInt(hz).putInt(hz * 2).putShort(2).putShort(16)
+        out.put("data".toByteArray()).putInt(length).asShortBuffer().put(samples)
+        return out.array()
+    }
+
     /** Engines often write a WAV header with a wrong or zero length, so it is rebuilt from the data itself. */
     fun wavWithPause(source: ByteArray, pauseMs: Int): Recording {
         val buffer = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)

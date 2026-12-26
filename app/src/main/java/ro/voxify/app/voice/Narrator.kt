@@ -12,16 +12,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
 import ro.voxify.app.data.SettingsStore
+import ro.voxify.app.tr
 import ro.voxify.core.AudioBytes
 import ro.voxify.core.Chunk
 import ro.voxify.core.Lang
 import ro.voxify.core.Recording
+import ro.voxify.core.Sentences
 
-class AudioFile(val file: File, val durationMs: Long, val natural: Boolean)
+class AudioFile(val file: File, val durationMs: Long, val natural: Boolean, /** When each sentence is over, where the voice knows it. */ val endsMs: List<Long> = emptyList())
 
 /**
  * Turns chunks into audio files. Paid recordings are kept with the book forever;
@@ -34,15 +38,21 @@ class Narrator(
     private val phone: OfflineVoice,
     private val scope: CoroutineScope,
     private val bookDir: (String) -> File,
+    private val liana: SentenceVoice? = null,
 ) {
     /** Why the natural voice is not being used right now, if it was asked for. */
     val problem = MutableStateFlow<CloudProblem?>(null)
+    /** Why the phone's voice reads although Liana was asked for. */
+    val lianaProblem = MutableStateFlow<String?>(null)
     /** Grows whenever a natural recording is saved. */
     val recorded = MutableStateFlow(0)
 
     private val shelves = ConcurrentHashMap<File, ConcurrentHashMap<String, AudioFile>>()
     private val buying = ConcurrentHashMap<File, Deferred<AudioFile>>()
     @Volatile private var pausedUntil = 0L
+    @Volatile private var lianaRestsUntil = 0L
+    /** One passage at a time; whoever waited finds the recording that was made meanwhile. */
+    private val lianaTurn = Mutex()
 
     private fun audioDir(bookId: String) = File(bookDir(bookId), "audio")
     private val rolling = File(context.cacheDir, "voice")
@@ -52,7 +62,7 @@ class Narrator(
             dir.listFiles().orEmpty().forEach { f ->
                 val parts = f.name.substringBefore('.').split('_')
                 val duration = parts.getOrNull(1)?.toLongOrNull()
-                if (parts.size == 2 && duration != null) put(parts[0], AudioFile(f, duration, natural)) else f.delete()
+                if (parts.size in 2..3 && duration != null) put(parts[0], AudioFile(f, duration, natural, parts.getOrNull(2)?.split('-')?.mapNotNull { it.toLongOrNull() }.orEmpty())) else f.delete()
             }
         }
     }
@@ -60,12 +70,15 @@ class Narrator(
     private fun naturalKey(chunk: Chunk, lang: Lang, voice: String) = chunk.key("google|${lang.tag}|$voice")
     private fun phoneKey(chunk: Chunk, lang: Lang) = chunk.key("phone|${lang.tag}")
 
+    private fun lianaKey(chunk: Chunk) = chunk.key(LIANA_VERSION)
+
     fun saved(book: OpenBook, chunk: Chunk, voice: String): AudioFile? =
         shelf(audioDir(book.id), true)[naturalKey(chunk, book.content.lang, voice)]?.takeIf { it.file.exists() }
 
     /** For the clock of the player, which asks about a whole chapter at once: does not look whether the file is still there. */
     fun known(book: OpenBook, chunk: Chunk, s: Settings): AudioFile? =
         (if (s.naturalVoice) shelf(audioDir(book.id), true)[naturalKey(chunk, book.content.lang, s.voice)] else null)
+            ?: (if (s.readsWithLiana(book.content.lang)) shelf(rolling, false)[lianaKey(chunk)] else null)
             ?: shelf(rolling, false)[phoneKey(chunk, book.content.lang)]
 
     suspend fun audio(book: OpenBook, chunk: Chunk): AudioFile {
@@ -86,7 +99,38 @@ class Narrator(
                 }
             }
         } else problem.value = null
+        if (s.readsWithLiana(book.content.lang)) byLiana(chunk)?.let { return it } else lianaProblem.value = null
         return byPhone(book, chunk)
+    }
+
+    /** Null when Liana cannot read now. The phone's own voice goes on then, never one that costs money. */
+    private suspend fun byLiana(chunk: Chunk): AudioFile? {
+        val voice = liana
+        val problem = when {
+            voice?.isReady != true -> tr("Vocea Liana nu mai este pe telefon. Citesc cu vocea telefonului.", "The Liana voice is no longer on the phone. Using the phone's voice.")
+            SystemClock.elapsedRealtime() < lianaRestsUntil -> return null
+            else -> try {
+                return lianaTurn.withLock {
+                    kept(lianaKey(chunk)) ?: voice.speak(chunk.parts(SENTENCE_PAUSE)).let { said ->
+                        withContext(Dispatchers.IO) {
+                            trim()
+                            rolling.mkdirs()
+                            keep(File(rolling, lianaKey(chunk)), AudioBytes.wavWithPause(said.wav, chunk.pauseMs), "wav", natural = false, said.endsMs)
+                        }
+                    }
+                }.also { lianaProblem.value = null }
+            } catch (e: IOException) {
+                tr("Vocea Liana nu a putut citi. Continui cu vocea telefonului.", "The Liana voice could not read. Using the phone's voice.")
+            }
+        }
+        lianaRestsUntil = SystemClock.elapsedRealtime() + 30_000
+        lianaProblem.value = problem
+        return null
+    }
+
+    private suspend fun kept(key: String): AudioFile? = withContext(Dispatchers.IO) {
+        // The least recently played recordings are dropped first.
+        shelf(rolling, false)[key]?.takeIf { it.file.exists() }?.also { it.file.setLastModified(System.currentTimeMillis()) }
     }
 
     /**
@@ -129,27 +173,27 @@ class Narrator(
     }
 
     private suspend fun byPhone(book: OpenBook, chunk: Chunk): AudioFile = withContext(Dispatchers.IO) {
-        trim()
         val key = phoneKey(chunk, book.content.lang)
-        val ready = shelf(rolling, false)[key]?.takeIf { it.file.exists() }
-        // The least recently played recordings are dropped first.
-        ready?.file?.setLastModified(System.currentTimeMillis())
+        val ready = kept(key)
+        trim()
         ready ?: AudioBytes.wavWithPause(phone.wav(chunk.spoken, book.content.lang), chunk.pauseMs).let {
             rolling.mkdirs()
             keep(File(rolling, key), it, "wav", natural = false)
         }
     }
 
-    private fun keep(name: File, made: Recording, ext: String, natural: Boolean): AudioFile {
+    private fun keep(name: File, made: Recording, ext: String, natural: Boolean, endsMs: List<Long> = emptyList()): AudioFile {
         val temp = File("$name.tmp")
-        val file = File("${name}_${made.durationMs}.$ext")
+        // A name can only be so long; without the times the place in the passage is worked out from its length.
+        val ends = endsMs.takeIf { it.size <= 24 }.orEmpty()
+        val file = File("${name}_${made.durationMs}${if (ends.isEmpty()) "" else ends.joinToString("-", "_")}.$ext")
         try {
             temp.writeBytes(made.bytes)
             if (!temp.renameTo(file)) throw IOException("Could not keep the recording")
         } finally {
             temp.delete()
         }
-        return AudioFile(file, made.durationMs, natural).also { shelf(name.parentFile!!, natural)[name.name] = it }
+        return AudioFile(file, made.durationMs, natural, ends).also { shelf(name.parentFile!!, natural)[name.name] = it }
     }
 
     private fun trim() {
@@ -169,6 +213,8 @@ class Narrator(
     fun retryNow() {
         pausedUntil = 0
         problem.value = null
+        lianaRestsUntil = 0
+        lianaProblem.value = null
     }
 
     fun savedShare(book: OpenBook, chapter: Int, voice: String): Float {
@@ -191,12 +237,13 @@ class Narrator(
         if (lang == Lang.RO) "Într-o seară liniștită de iarnă, am deschis cartea și am început să citesc. Dincolo de fereastră, ningea ca în povești."
         else "On a quiet winter evening, I opened the book and began to read. Beyond the window, it was snowing."
 
-    /** [text] in one voice, for comparing them; null is the voice of the phone. The same text is paid for once. */
+    /** [text] in one voice, for comparing them; null is the voice of the phone and [LIANA] the one that was downloaded. The same text is paid for once. */
     suspend fun preview(text: String, lang: Lang, voice: String?): File = withContext(Dispatchers.IO) {
         val folder = File(context.cacheDir, "previews").apply { mkdirs() }
-        val file = File(folder, "${voice ?: "phone"}-${lang.tag}-${text.hashCode()}.${if (voice == null) "wav" else "mp3"}")
+        val file = File(folder, "${voice ?: "phone"}-${lang.tag}-${text.hashCode()}.${if (voice == null || voice == LIANA) "wav" else "mp3"}")
         if (!file.exists()) {
             val bytes = if (voice == null) phone.wav(text, lang)
+            else if (voice == LIANA) (liana ?: throw IOException()).speak(Sentences.split(text).map { text.substring(it) to SENTENCE_PAUSE }).wav
             else speak(text, lang, voice, settings.googleKey() ?: throw CloudException(CloudProblem.BAD_KEY))
             val temp = File("$file.tmp")
             temp.writeBytes(bytes)
@@ -205,8 +252,12 @@ class Narrator(
         file
     }
 
-    private companion object {
-        const val ROLLING_LIMIT = 250L * 1024 * 1024
-        const val SPACE_NEEDED = 20L * 1024 * 1024
+    companion object {
+        const val LIANA = "liana"
+        /** Counted up when the voice or the way it is asked changes, so that old recordings are not mixed with new ones. */
+        private const val LIANA_VERSION = "liana1"
+        const val SENTENCE_PAUSE = 200
+        private const val ROLLING_LIMIT = 250L * 1024 * 1024
+        private const val SPACE_NEEDED = 20L * 1024 * 1024
     }
 }

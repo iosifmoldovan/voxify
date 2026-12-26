@@ -22,6 +22,9 @@ import ro.voxify.app.data.SettingsStore
 import ro.voxify.app.data.VoxifyDb
 import ro.voxify.app.data.Vault
 import ro.voxify.app.voice.OfflineVoice
+import ro.voxify.app.voice.SentenceVoice
+import ro.voxify.app.voice.Spoken
+import ro.voxify.core.AudioBytes
 import ro.voxify.core.Lang
 
 val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -70,6 +73,20 @@ class FakeVoice : OfflineVoice {
             .put("RIFF".toByteArray()).putInt(36 + data).put("WAVEfmt ".toByteArray()).putInt(16)
             .putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16)
             .put("data".toByteArray()).putInt(data).array()
+    }
+}
+
+/** Says every sentence at ten characters per second and remembers it. */
+class FakeLiana : SentenceVoice {
+    val said = java.util.Collections.synchronizedList(ArrayList<String>())
+    @Volatile var failure: Exception? = null
+    @Volatile override var isReady = true
+
+    override suspend fun speak(parts: List<Pair<String, Int>>): Spoken {
+        failure?.let { throw it }
+        var ms = 0L
+        val ends = parts.map { (text, pause) -> said += text; ms += text.length * 100L + pause; ms }
+        return Spoken(AudioBytes.wav(ShortArray((ms * 8).toInt()), 8000), ends)
     }
 }
 

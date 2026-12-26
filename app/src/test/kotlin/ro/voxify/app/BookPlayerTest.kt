@@ -45,19 +45,90 @@ class BookPlayerTest {
 
     private val world = World()
     private val voice = FakeVoice()
+    private val liana = FakeLiana()
+    private val store = freshSettings()
     private lateinit var inner: ExoPlayer
     private lateinit var player: BookPlayer
     private lateinit var book: Book
 
     @Before fun start() {
-        val narrator = Narrator(context, freshSettings(), GoogleVoice("http://localhost:1/"), voice, world.scope, world.library::dir)
+        val narrator = Narrator(context, store, GoogleVoice("http://localhost:1/"), voice, world.scope, world.library::dir, liana)
         inner = TestExoPlayerBuilder(context).build()
         player = BookPlayer(context, world.library, narrator, world.scope, world.db.books()::get, world.db.books()::lastOpened, inner)
         fun part(name: String) = List(4) { "Paragraful ${listOf("întâi", "doi", "trei", "patru")[it]} din $name merge liniștit înainte. ".repeat(6) }.joinToString("\n\n")
         book = world.book(world.text("p.txt", "Capitolul 1\n\n${part("prima parte")}\n\nCapitolul 2\n\n${part("a doua parte")}\n\nCapitolul 3\n\n${part("a treia parte")}"))
     }
 
-    @After fun stop() { player.release() }
+    @After fun stop() { player.release(); world.run { store.update { it.copy(naturalVoice = true, liana = false) } } }
+
+    private fun useLiana() {
+        world.run { store.update { it.copy(naturalVoice = false, liana = true) } }
+        player.settings = world.run { store.now() }
+    }
+
+    @Test fun `liana reads to the end without saying anything twice`() {
+        useLiana()
+        player.play(book)
+        waitUntil("the end", 90) { saved().isFinished }
+        assertTrue(voice.said.isEmpty())
+        val text = liana.said.joinToString(" ")
+        assertEquals(listOf("prima parte", "a doua parte", "a treia parte").map { text.indexOf(it) }.sorted(), listOf("prima parte", "a doua parte", "a treia parte").map { text.indexOf(it) })
+        // Every sentence of the book, each asked for once.
+        assertEquals(3 * (1 + 4 * 6), liana.said.size)
+    }
+
+    @Test fun `the marked sentence is the one being heard`() {
+        useLiana()
+        player.play(book, Position(1))
+        waitUntil("playing") { player.now.value?.chapter == 1 && player.isPlaying && player.currentPosition > 500 }
+        player.pause()
+        val open = world.run { world.library.open(book.id)!! }
+        val chunks = open.chunks(1, short = true)
+        // The first pieces are made; every sentence in them starts exactly after the one before.
+        var before = 0L
+        for (chunk in chunks.take(3)) {
+            var at = before
+            for ((segment, part) in chunk.segments.zip(chunk.parts(Narrator.SENTENCE_PAUSE))) {
+                val length = part.first.length * 100L + part.second
+                player.seekInChapter(at + 30)
+                waitUntil("sentence at $at") { player.now.value?.segment == segment }
+                player.seekInChapter(at + length - 60)
+                waitUntil("the end of the sentence at $at") { player.now.value?.segment == segment }
+                at += length
+            }
+            before = at + chunk.pauseMs
+        }
+        // And the other way: choosing a sentence starts at its first word.
+        val second = chunks[1].segments.last()
+        player.goTo(Position(1, second.block, second.start))
+        waitUntil("the chosen sentence") { player.now.value?.segment == second }
+    }
+
+    @Test fun `changing the voice in the middle keeps the place`() {
+        player.play(book, Position(1, 3, 0))
+        waitUntil("playing") { player.now.value?.chapter == 1 && player.isPlaying }
+        val at = player.now.value!!.position
+        useLiana()
+        waitUntil("liana") { liana.said.isNotEmpty() && player.isPlaying }
+        assertEquals(at.block, player.now.value!!.position.block)
+        assertEquals(1, player.now.value!!.chapter)
+        val phoneSaid = voice.said.size
+        waitUntil("more of liana") { liana.said.size > 8 }
+        assertEquals(phoneSaid, voice.said.size)
+        world.run { store.update { it.copy(liana = false) } }
+        player.settings = world.run { store.now() }
+        waitUntil("the phone again") { player.isPlaying && player.now.value!!.segment.block >= at.block }
+        assertEquals(1, player.now.value!!.chapter)
+    }
+
+    @Test fun `quick jumps end at the last place asked for`() {
+        useLiana()
+        player.play(book)
+        for (i in 0 until 12) { player.goToChapter(i % 3); if (i % 3 == 1) player.jump(20_000) }
+        player.goTo(Position(2, 2, 0))
+        waitUntil("the last place") { player.isPlaying && player.now.value?.chapter == 2 && player.now.value!!.segment.block >= 2 }
+        assertNull(player.now.value!!.error)
+    }
 
     private fun saved() = world.run { world.db.books().get(book.id)!! }
 

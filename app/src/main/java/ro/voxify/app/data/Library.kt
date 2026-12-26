@@ -62,6 +62,8 @@ import ro.voxify.core.TitlePage
 import ro.voxify.core.Language
 import ro.voxify.core.Lang
 import ro.voxify.core.Narration
+import ro.voxify.core.ChunkSize
+import ro.voxify.app.voice.Narrator
 import ro.voxify.core.NaturalOrder
 import ro.voxify.core.OcrPage
 import ro.voxify.core.OcrPages
@@ -78,17 +80,22 @@ import ro.voxify.core.UnreadableBookException
 /** A book opened for reading or listening. */
 class OpenBook(val id: String, val content: BookContent, private val words: Map<String, String> = emptyMap()) {
     val index = BookIndex(content)
-    private val chunks = HashMap<Int, List<Chunk>>()
+    private val chunks = HashMap<Pair<Int, Boolean>, List<Chunk>>()
 
+    /** [short] pieces are for a voice that works on the phone: the first sentence must not wait for a whole page. */
     @Synchronized
-    fun chunks(chapter: Int): List<Chunk> = chunks.getOrPut(chapter) { content.audio?.let { Narration.recording(chapter, it[chapter].durationMs) } ?: Narration.chunks(content, chapter, MAX_CHUNK, words)
+    fun chunks(chapter: Int, short: Boolean = false): List<Chunk> = chunks.getOrPut(chapter to short) {
+        content.audio?.let { Narration.recording(chapter, it[chapter].durationMs) } ?: Narration.chunks(content, chapter, if (short) SHORT else LONG, words)
     }
 
     /** How long a chapter takes at normal speed, before all of it is recorded. */
     fun estimatedMs(chapter: Int): Long =
         content.audio?.let { it[chapter].durationMs } ?: (index.chapterLength(chapter) / Chunk.CHARS_PER_SECOND * 1000).toLong()
 
-    private companion object { const val MAX_CHUNK = 800 }
+    private companion object {
+        val LONG = ChunkSize(800)
+        val SHORT = ChunkSize(max = 500, target = 260, opening = 100, sentencePause = Narrator.SENTENCE_PAUSE)
+    }
 }
 
 data class ImportProgress(val name: String, val progress: Float?)

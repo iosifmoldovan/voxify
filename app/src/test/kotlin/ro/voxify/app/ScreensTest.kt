@@ -833,7 +833,7 @@ class ScreensTest {
         File(app.filesDir, "voice-notes").mkdirs()
         app.library.voice.file("a.wav").writeBytes(VoiceNotes.header(0))
         run {
-            fun note(b: Int, part: String, kind: NoteKind, words: String, color: Int, audio: String? = null) = blocks[b].text.let { t -> Note(bookId = id, kind = kind, chapter = n, block = b, start = t.indexOf(part), endBlock = b, end = t.indexOf(part) + part.length, quote = part, text = words, color = color, createdAt = System.currentTimeMillis(), audio = audio) }
+            fun note(b: Int, part: String, kind: NoteKind, words: String, color: Int, audio: String = "") = blocks[b].text.let { t -> Note(bookId = id, kind = kind, chapter = n, block = b, start = t.indexOf(part), endBlock = b, end = t.indexOf(part) + part.length, quote = part, text = words, color = color, createdAt = System.currentTimeMillis(), audio = audio) }
             app.db.notes().insert(note(at + 1, "călare pe un cal de cei mai strașnici", NoteKind.HIGHLIGHT, "", 0))
             app.db.notes().insert(note(at, "vesel ca vremea cea bună și copilăros ca vântul", NoteKind.NOTE, "De povestit copiilor diseară.", 1))
             app.db.notes().insert(note(at + 2, "Așa eram eu la vârsta cea fericită", NoteKind.NOTE, "Exact așa eram și eu la bunici. De scris amintirea asta.", 0, "a.wav"))

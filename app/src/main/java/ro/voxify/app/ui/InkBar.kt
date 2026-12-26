@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -84,8 +85,8 @@ class InkExtra(val label: String, val icon: ImageVector, val onClick: () -> Unit
 fun InkBar(tools: InkTools, board: InkBoard?, upright: Boolean, extras: List<InkExtra>, modifier: Modifier = Modifier, onUndo: () -> Unit = { board?.undo() }, onRedo: () -> Unit = { board?.redo() }, onClose: (() -> Unit)? = null) {
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     fun pick(tool: Tool, settings: String) { if (tools.tool == tool) sheet = settings else tools.tool = tool }
-    // All of them fit across a phone.
-    val small = Modifier.size(44.dp)
+    // All of them fit across a phone, also across a narrow one.
+    val small = Modifier.size(toolSize())
     @Composable fun buttons() {
         ToolButton(if (tools.pen.pen == Pen.PENCIL) Icons.Rounded.Create else Icons.Rounded.Edit, if (tools.pen.pen == Pen.PENCIL) tr("Creion", "Pencil") else tr("Stilou", "Pen"), tools.tool == Tool.PEN, Color(tools.pen.color)) { pick(Tool.PEN, "pen") }
         ToolButton(Icons.Rounded.BorderColor, tr("Marker", "Highlighter"), tools.tool == Tool.MARKER, Color(tools.marker.color)) { pick(Tool.MARKER, "marker") }
@@ -124,9 +125,12 @@ private fun Line(icon: ImageVector, label: String, onClick: () -> Unit) =
     }
 
 @Composable
+private fun toolSize() = if (LocalConfiguration.current.screenWidthDp < 384) 40.dp else 44.dp
+
+@Composable
 private fun ToolButton(icon: ImageVector, label: String, on: Boolean, color: Color? = null, onClick: () -> Unit) =
     Box(
-        Modifier.size(44.dp).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+        Modifier.size(toolSize()).clip(CircleShape).background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .clickable(role = Role.Button, onClickLabel = if (on) tr("Setări pentru $label", "Settings for $label") else null, onClick = onClick).semantics { contentDescription = label; selected = on },
         contentAlignment = Alignment.Center,
     ) {

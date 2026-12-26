@@ -18,6 +18,8 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Test and build
+        env:
+          STORE_PICTURES: ${{ contains(github.event.head_commit.message, '[store]') }}
         run: ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug --stacktrace
       # Room checks later migrations against this file, so it has to be kept in the repository.
       - name: Show new database schemas
@@ -84,6 +86,27 @@ jobs:
         run: |
           gh release create "v1.0.$VOXIFY_BUILD" voxify.apk --target "$GITHUB_SHA" --latest \
             --title "Voxify 1.0.$VOXIFY_BUILD" --notes "$(git log -1 --format=%B)"
+      # Google Play takes a bundle instead of an APK. It is made when it can be sent, or when a commit asks for it with [play].
+      - name: Bundle for Google Play
+        id: play
+        if: steps.key.outputs.ready == 'true'
+        env:
+          PLAY_ACCOUNT: ${{ secrets.PLAY_ACCOUNT }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          VOXIFY_PLAY: "true"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$PLAY_ACCOUNT" ] && [[ "$MESSAGE" != *"[play]"* ]]; then exit 0; fi
+          ./gradlew :app:bundleRelease
+          cp app/build/outputs/bundle/release/app-release.aab voxify-play.aab
+          python3 scripts/check-page-size.py voxify-play.aab
+          gh release upload "v1.0.$VOXIFY_BUILD" voxify-play.aab
+          if [ -n "$PLAY_ACCOUNT" ]; then echo "send=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Send to Google Play
+        if: steps.play.outputs.send == 'true'
+        env:
+          PLAY_ACCOUNT: ${{ secrets.PLAY_ACCOUNT }}
+        run: pip install -q google-auth requests && python3 scripts/play.py voxify-play.aab internal
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP/voxify.jks" "$RUNNER_TEMP/signing.properties"

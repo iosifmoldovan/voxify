@@ -1,0 +1,36 @@
+Voxify turns your own books into a library you can read, hear and write on in one place. Read at home, then go on listening in the car from where you stopped.
+
+ADD YOUR BOOKS
+• PDF, EPUB, DOCX and TXT, and MP3 or M4B audiobooks
+• Scanned PDFs and photographed pages of paper, with their text recognised on the phone
+• Articles from the web, shared from your browser
+
+LISTEN TO ANY BOOK
+• With the voice of your phone, or Google's natural voices if you add your own key
+• The sentence being read is marked in the text and on the PDF page
+• Page numbers, headers and footnotes are not read aloud
+• A speed for each book, a sleep timer and a car mode with big buttons
+• After a pause, the voice starts a little earlier
+
+READ THE WAY YOU LIKE
+• Pages turned with a finger, or text that scrolls
+• White, sepia or dark paper, with a choice of fonts and sizes
+• The white margins of PDFs can be cut away
+• On a tablet, two pages at once or the book beside its notebook
+
+WRITE AND HIGHLIGHT
+• Marker, underline and tagged notes, in six colours
+• Pen and pencil on PDF pages and in notebooks, with a stylus or a finger
+• Spoken notes, also written down as text
+• Quotes copied with author, title and page
+• Export to Word, Markdown or PDF
+
+FIND IT FAST
+• One search through all your books and notes
+• Bible references open the verse in your own Bible, if you add one as a PDF
+• Translation on the phone, and dictionaries one touch away
+
+YOURS, ON YOUR PHONE
+No Voxify account and no ads. Books and notes stay on your device. You can make a backup, and keep your notes the same on several devices through a file you choose.
+
+Voxify does not sell or include books. Protected (DRM) books and Kindle files cannot be opened. Google voices need your own Google Cloud key, and Google may charge above its free allowance. Some features need the internet.

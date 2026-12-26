@@ -346,13 +346,13 @@ class ScreensTest {
         shot("44-pen-settings", "Linii drepte")
     }
 
-    private fun importPdf(): String {
+    private fun importPdf(name: String = "/amintiri.pdf"): String {
         PDFBoxResourceLoader.init(context)
         PdfExtractor.instead = object : PdfExtractor.Pages {
             override fun count(file: File) = PDDocument.load(file).use { it.numberOfPages }
             override fun render(file: File, page: Int, width: Int) = PDDocument.load(file).use { d -> PDFRenderer(d).renderImage(page, width / d.getPage(page).cropBox.width) }
         }
-        app.library.importAll(listOf(Uri.fromFile(File(javaClass.getResource("/amintiri.pdf")!!.toURI()))))
+        app.library.importAll(listOf(Uri.fromFile(File(javaClass.getResource(name)!!.toURI()))))
         return (run { app.library.importResults.first() } as ImportResult.Done).bookId
     }
 
@@ -504,6 +504,142 @@ class ScreensTest {
         open { first(hasText("Autor")).performClick() }
         shot("88-authors", "Liviu Rebreanu")
     }
+
+    // region Pictures for Google Play, made only when a commit asks for them with [store]
+
+    private val storeRo = listOf(
+        "Stau câteodată și-mi aduc aminte ce vremi și ce oameni mai erau în părțile noastre, pe când începusem și eu, drăgăliță-Doamne, a mă ridica băiețaș la casa părinților mei, în satul Humulești, din târg drept peste apa Neamțului.",
+        "Nu știu alții cum sunt, dar eu, când mă gândesc la locul nașterii mele, la casa părintească din Humulești, parcă-mi saltă și acum inima de bucurie!",
+        "Și, Doamne, frumos era pe atunci, căci și părinții, și frații, și surorile îmi erau sănătoși, și casa ne era îndestulată, și copiii și copilele megieșilor erau de-a pururea în petrecere cu noi.",
+    )
+    private val storeEn = listOf(
+        "I went to the woods because I wished to live deliberately, to front only the essential facts of life, and see if I could not learn what it had to teach, and not, when I came to die, discover that I had not lived.",
+        "Our life is frittered away by detail. An honest man has hardly need to count more than his ten fingers, or in extreme cases he may add his ten toes, and lump the rest.",
+        "Time is but the stream I go a-fishing in. I drink at it; but while I drink I see the sandy bottom and detect how shallow it is. Its thin current slides away, but eternity remains.",
+    )
+
+    private fun storeBook(title: String, author: String, text: List<String>, chapter: String, tone: Int, light: Int) {
+        val file = File(context.cacheDir, "$title.txt").apply { writeText((1..8).joinToString("\n\n") { c -> "$chapter $c\n\n" + List(14) { text[(it + c - 1) % text.size] }.joinToString("\n\n") }) }
+        app.library.importAll(listOf(Uri.fromFile(file)))
+        val id = (run { app.library.importResults.first() } as ImportResult.Done).bookId
+        ids[title] = id
+        run { app.library.describe(app.db.books().get(id)!!, title, author, if (Texts.english) ro.voxify.core.Lang.EN else ro.voxify.core.Lang.RO) }
+        val cover = Bitmap.createBitmap(600, 900, Bitmap.Config.ARGB_8888)
+        Canvas(cover).apply {
+            drawColor(tone)
+            val ink = Paint().apply { isAntiAlias = true; color = light; style = Paint.Style.STROKE; strokeWidth = 5f }
+            drawRect(34f, 34f, 566f, 866f, ink)
+            // Hills under a sun, a little different for every book.
+            val shift = title.length % 7 * 22f
+            drawCircle(300f + shift - 60, 590f, 70f, Paint().apply { isAntiAlias = true; color = light })
+            for (i in 0..5) drawPath(android.graphics.Path().apply { moveTo(34f, 660f + i * 34); cubicTo(180f + shift, 590f + i * 40, 380f - shift, 740f + i * 26, 566f, 640f + i * 38) }, ink)
+            fun write(words: String, size: Float, top: Float, font: Int) {
+                val paint = android.text.TextPaint().apply { isAntiAlias = true; color = light; textSize = size; typeface = context.resources.getFont(font) }
+                save(); translate(70f, top)
+                android.text.StaticLayout.Builder.obtain(words, 0, words.length, paint, 460).setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setHyphenationFrequency(0).build().draw(this)
+                restore()
+            }
+            write(title, if (title.length > 14) 62f else 76f, 110f, R.font.literata)
+            write(author, 44f, 400f, R.font.figtree)
+        }
+        File(app.library.dir(id), "cover.jpg").outputStream().use { cover.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        app.db.openHelper.writableDatabase.execSQL("UPDATE books SET hasCover = 1 WHERE id = ?", arrayOf(id))
+    }
+
+    private fun picture(name: String) {
+        repeat(12) { compose.mainClock.advanceTimeBy(300); waitABit() }
+        val made = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+        File("build/screens").apply { mkdirs() }.let { File(it, "store-${if (Texts.english) "en" else "ro"}-$name.jpg").outputStream().use { o -> made.compress(Bitmap.CompressFormat.JPEG, 90, o) } }
+    }
+
+    private fun store(english: Boolean, tablet: Boolean) {
+        org.junit.Assume.assumeTrue(System.getenv("STORE_PICTURES") == "true")
+        run { app.settings.update { Settings(naturalVoice = false, language = if (english) AppLanguage.ENGLISH else AppLanguage.ROMANIAN) } }
+        waitUntil("the language") { Texts.english == english }
+        val tones = listOf(0xFF1E5C48 to 0xFFF2E6C4, 0xFF7A2E2A to 0xFFF6D9A8, 0xFF22405F to 0xFFE9E2CF, 0xFFE2B04A to 0xFF2A2417, 0xFF3D2F55 to 0xFFF0D9C0, 0xFFD9CDB4 to 0xFF36453C, 0xFF5B3A1E to 0xFFF3D693, 0xFF2D5A63 to 0xFFF4E9D8, 0xFF8C4A2F to 0xFFFBE7C6)
+        val shelf = if (english) listOf("Walden" to "Henry David Thoreau", "The Pilgrim's Progress" to "John Bunyan", "Great Expectations" to "Charles Dickens", "Confessions" to "Augustine", "Treasure Island" to "Robert Louis Stevenson", "Pride and Prejudice" to "Jane Austen", "Moby-Dick" to "Herman Melville", "Middlemarch" to "George Eliot", "Jane Eyre" to "Charlotte Brontë")
+        else listOf("Amintiri din copilărie" to "Ion Creangă", "Călătoria pelerinului" to "John Bunyan", "Moara cu noroc" to "Ioan Slavici", "Confesiuni" to "Augustin", "Ion" to "Liviu Rebreanu", "Poezii" to "Mihai Eminescu", "Momente și schițe" to "I. L. Caragiale", "Mara" to "Ioan Slavici", "Hagi-Tudose" to "Barbu Delavrancea")
+        // Known lines, so that a search has something true to find.
+        val said = mapOf(
+            "Confesiuni" to "Ne-ai făcut pentru Tine, Doamne, și neliniștită este inima noastră până când se va odihni în Tine.",
+            "Confessions" to "Thou madest us for Thyself, and our heart is restless, until it repose in Thee.",
+            "Great Expectations" to "Heaven knows we need never be ashamed of our tears, for they are rain upon the blinding dust of earth, overlying our hard hearts.",
+            "Jane Eyre" to "I am no bird; and no net ensnares me: I am a free human being with an independent will.",
+            "Moby-Dick" to "Call me Ishmael.",
+        )
+        shelf.forEachIndexed { i, (t, a) -> storeBook(t, a, if (i == 0) (if (english) storeEn else storeRo) else listOf(said[t] ?: t), if (english) "Chapter" else "Capitolul", tones[i].first.toInt(), tones[i].second.toInt()) }
+        val name = shelf[0].first
+        val first = ids.getValue(name)
+        val text = if (english) storeEn else storeRo
+        run {
+            for ((n, chapter) in listOf(3 to 5, 2 to 1, 1 to 3)) app.library.moveTo(ids.getValue(shelf[n].first), Position(chapter, 3), Source.EYES)
+            app.library.setFavorite(first, true)
+            app.library.setGoal(first, LocalDate.now().plusDays(12), null)
+            app.library.setInCollection(app.library.collection(if (english) "Classics" else "Clasici"), first, true)
+            val today = LocalDate.now().toEpochDay()
+            listOf(9_000L to 6_000L, 4_000L to 12_000L, 8_000L to 9_000L, 0L to 16_000L, 15_000L to 0L, 6_000L to 14_000L).forEachIndexed { i, (r, h) -> app.db.days().add(today - i, first, r, h) }
+            app.library.moveTo(first, Position(2, 0), Source.EARS)
+            val blocks = app.library.open(first)!!.content.chapters[2].blocks
+            fun mark(block: Int, part: String, color: Int, kind: NoteKind = NoteKind.HIGHLIGHT, words: String = "") = blocks[block].text.indexOf(part).takeIf { it >= 0 }?.let { Note(bookId = first, kind = kind, chapter = 2, block = block, start = it, endBlock = block, end = it + part.length, quote = part, text = words, color = color, createdAt = System.currentTimeMillis()) }
+            for (b in blocks.indices.take(5)) {
+                (if (english) listOf("to live deliberately" to 0, "eternity remains" to 2, "Our life is frittered away by detail" to 1) else listOf("casa părintească" to 0, "inima de bucurie" to 2, "frumos era pe atunci" to 1)).forEach { (part, color) -> mark(b, part, color)?.let { app.library.addNote(it) } }
+            }
+        }
+        val kind = if (tablet) "tablet" else "phone"
+        start(dark = false)
+        picture("$kind-home")
+        open { first(hasTestTag("tab-library")).performClick() }
+        picture("$kind-library")
+        if (!tablet) {
+            open { first(hasSetTextAction()).performTextInput(if (english) "heart" else "inima") }
+            picture("$kind-search")
+            first(hasSetTextAction()).performTextReplacement("")
+        }
+        open { first(hasTestTag("tab-home")).performClick() }
+        open { first(hasText(name)).performClick() }
+        if (tablet) run { app.settings.update { it.copy(turn = PageTurn.PAGES) } }
+        open { text(ro.voxify.app.tr("Citește", "Read")).performClick() }
+        repeat(30) { waitABit() }
+        picture("$kind-reader")
+        open { compose.runOnUiThread { back.onBackPressed() } }
+        open { first(hasText(ro.voxify.app.tr("Ascultă", "Listen"))).performClick() }
+        waitUntil("the player") { app.player.now.value != null }
+        compose.runOnUiThread { app.player.pause(); app.player.seekInChapter(64_000) }
+        picture("$kind-player")
+        if (!tablet) {
+            open { first(hasContentDescription(ro.voxify.app.tr("Mod mașină", "Car mode"))).performClick() }
+            picture("$kind-car")
+        }
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `store pictures, phone, Romanian`() = store(english = false, tablet = false)
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `store pictures, phone, English`() = store(english = true, tablet = false)
+    @Test @Config(qualifiers = "ro-rRO-w1280dp-h800dp-land-hdpi") fun `store pictures, tablet, Romanian`() = store(english = false, tablet = true)
+    @Test @Config(qualifiers = "ro-rRO-w1280dp-h800dp-land-hdpi") fun `store pictures, tablet, English`() = store(english = true, tablet = true)
+
+    private fun storePage(english: Boolean) {
+        org.junit.Assume.assumeTrue(System.getenv("STORE_PICTURES") == "true")
+        val id = importPdf(if (english) "/walden.pdf" else "/amintiri.pdf")
+        run { app.settings.update { it.copy(language = if (english) AppLanguage.ENGLISH else AppLanguage.ROMANIAN, pdfTurn = PageTurn.PAGES, pdfAsPages = true) }; app.library.moveTo(id, positionOf(app.library.open(id)!!.content, true, 5), Source.EYES) }
+        start(dark = false)
+        open { first(hasText(if (english) "Walden" else "Amintiri din copilărie")).performClick() }
+        open { text(ro.voxify.app.tr("Citește", "Read")).performClick() }
+        repeat(150) { waitABit() }
+        open { first(hasContentDescription(ro.voxify.app.tr("Scrie pe pagină", "Write on the page"))).performClick() }
+        repeat(40) { waitABit() }
+        val page = first(hasContentDescription(ro.voxify.app.tr("Pagina 6", "Page 6")))
+        val under = if (english) 0.277f else 0.318f
+        // A line under some words and a marker over a row.
+        pen(page, 0.1f to under, 0.55f to under + 0.002f)
+        open { first(hasContentDescription(ro.voxify.app.tr("Marker", "Highlighter"))).performClick() }
+        pen(page, 0.15f to 0.5f, 0.84f to 0.5f)
+        repeat(20) { waitABit() }
+        picture("phone-page")
+    }
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `store pictures, page, Romanian`() = storePage(english = false)
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `store pictures, page, English`() = storePage(english = true)
+
+    // endregion
 
     @Test fun `the whole app changes to English`() {
         val file = File(context.cacheDir, "A Quiet Book.txt").apply { writeText((1..4).joinToString("\n\n") { "Chapter $it\n\n" + List(8) { "The road went on over the hills, and nobody was in a hurry that day. ".repeat(4) }.joinToString("\n\n") }) }

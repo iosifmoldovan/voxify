@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -337,8 +338,8 @@ private fun SkipButton(icon: ImageVector, label: String, seconds: Int, onClick: 
 ) { Icon(icon, null, Modifier.size(34.dp)); Text("$seconds s", style = MaterialTheme.typography.labelMedium) }
 
 @Composable
-private fun Tool(icon: ImageVector, label: String, active: Boolean = false, description: String = label, onClick: () -> Unit) = Column(
-    Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).width(76.dp).padding(vertical = 8.dp).semantics(mergeDescendants = true) { contentDescription = description },
+private fun RowScope.Tool(icon: ImageVector, label: String, active: Boolean = false, description: String = label, onClick: () -> Unit) = Column(
+    Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 8.dp).semantics(mergeDescendants = true) { contentDescription = description },
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     val color = if (active) MaterialTheme.colorScheme.tertiary else LocalContentColor.current

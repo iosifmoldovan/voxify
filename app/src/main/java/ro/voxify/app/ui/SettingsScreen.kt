@@ -53,6 +53,7 @@ import androidx.navigation.NavHostController
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.launch
+import ro.voxify.app.BuildConfig
 import ro.voxify.app.app
 import ro.voxify.app.data.Appearance
 import ro.voxify.app.data.Settings
@@ -65,6 +66,7 @@ import ro.voxify.core.Lang
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingValues) {
+    var privacy by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val app = context.app
     val message = LocalMessage.current
@@ -251,10 +253,17 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
                 }
             }
 
+            SectionTitle(tr("Confidențialitate", "Privacy"))
+            Card {
+                Text(tr("Cărțile, notițele și înregistrările stau pe telefonul tău. Voxify nu are cont, reclame sau server propriu.", "Your books, notes and recordings stay on your phone. Voxify has no account, ads or server of its own."), color = muted)
+                OutlinedButton({ privacy = true }, Modifier.padding(top = 8.dp)) { Text(tr("Politica de confidențialitate", "Privacy policy")) }
+            }
+            if (privacy) PrivacySheet { privacy = false }
+
             SectionTitle(tr("Versiune", "Version"))
             Card {
                 Text(tr("Voxify $version. Versiunea nouă se instalează peste aceasta, iar cărțile și notițele rămân.", "Voxify $version. A new version installs over this one, and your books and notes stay."), color = muted)
-                OutlinedButton({ links.openUri(LATEST) }, Modifier.padding(top = 8.dp)) { Text(tr("Descarcă ultima versiune", "Download the latest version")) }
+                OutlinedButton({ links.openUri(if (BuildConfig.PLAY) STORE else LATEST) }, Modifier.padding(top = 8.dp)) { Text(if (BuildConfig.PLAY) tr("Vezi în Google Play", "See in Google Play") else tr("Descarcă ultima versiune", "Download the latest version")) }
             }
 
         }
@@ -262,6 +271,7 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
 }
 
 /** Always the newest signed version; the repository is private, so the browser must be signed in to GitHub. */
+private const val STORE = "https://play.google.com/store/apps/details?id=ro.voxify.app"
 private const val LATEST = "https://github.com/iosifmoldovan/voxify/releases/latest/download/voxify.apk"
 
 @Composable

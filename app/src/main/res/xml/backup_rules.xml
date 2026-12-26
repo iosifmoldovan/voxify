@@ -2,5 +2,7 @@
 <full-backup-content>
     <exclude domain="file" path="datastore/" />
     <exclude domain="file" path="books/" />
+    <exclude domain="file" path="pictures/" />
+    <exclude domain="file" path="voice-notes/" />
     <exclude domain="database" path="." />
 </full-backup-content>

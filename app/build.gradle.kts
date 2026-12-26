@@ -25,6 +25,8 @@ android {
         val build = System.getenv("VOXIFY_BUILD")?.toIntOrNull() ?: 1
         versionCode = build
         versionName = "1.0.$build"
+        // The file for Google Play leads to the store for new versions, never to an APK of its own.
+        buildConfigField("boolean", "PLAY", "${System.getenv("VOXIFY_PLAY") == "true"}")
         // Real phones and tablets; the others are only for emulators and would make the file much larger.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -49,7 +51,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions.unitTests.isIncludeAndroidResources = true
     testOptions.unitTests.all {
         it.maxHeapSize = "3g"

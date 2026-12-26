@@ -57,6 +57,8 @@ Every push to `main` that passes the tests is signed and published as a [release
 ./scripts/create-signing-key.sh    # makes the key in ~/voxify-signing and stores it in the GitHub secrets
 ```
 
+For Google Play, a commit with `[play]` in its message also attaches `voxify-play.aab`; with a service account in the secret `PLAY_ACCOUNT`, each release goes to internal testing by itself. The steps, the store texts and pictures, the privacy policy and the answers for Google's forms are in [`store`](store/PASI.md) (in Romanian). A commit with `[store]` draws the screenshots again.
+
 ## The natural voice
 
 The app works at once with the phone's voice. For the natural voice, create a Google Cloud API key with the Text-to-Speech API enabled and enter it in Settings. The key is encrypted on the phone and is not included in backups.

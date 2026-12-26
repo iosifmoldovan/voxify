@@ -1,19 +1,13 @@
 name: Liana
 on: push
 jobs:
-  try:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with: { python-version: "3.12" }
       - run: |
-          curl -s https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/maven-metadata.xml | tail -22
-          pip -q install numpy onnxruntime soundfile faster-whisper scipy
-          B=https://huggingface.co/eduardem/piper-liana-romanian/resolve/acfc14ae87bb4c124947f0cb7ee0023ffceb0005/voices/liana-high/ro_RO-liana-high.onnx
-          curl -sSLI $B | grep -iE "^HTTP|accept-ranges|location|etag|content-length"
-          cd t; curl -sSL -o m.onnx $B; curl -sSL -o m.onnx.json $B.json; ls -l; sha256sum m.*; python run.py
-          for k in mine espeak; do ffmpeg -loglevel error -i $k.wav -b:a 48k $k.mp3; done
-      - uses: actions/upload-artifact@v4
-        with: { name: audio, path: "t/*.mp3" }
+          lscpu | grep -E "Model name|^CPU\(s\)|MHz"
+          python3 -m venv v; . v/bin/activate; pip -q install numpy onnxruntime
+          cd t; curl -sSL -o m.onnx https://huggingface.co/eduardem/piper-liana-romanian/resolve/acfc14ae87bb4c124947f0cb7ee0023ffceb0005/voices/liana-high/ro_RO-liana-high.onnx; curl -sSL -o m.onnx.json https://huggingface.co/eduardem/piper-liana-romanian/resolve/acfc14ae87bb4c124947f0cb7ee0023ffceb0005/voices/liana-high/ro_RO-liana-high.onnx.json
+          python bench.py

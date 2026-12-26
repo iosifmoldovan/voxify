@@ -653,7 +653,7 @@ class ScreensTest {
         @Suppress("UNCHECKED_CAST") val live = app.player.javaClass.getDeclaredField("_now").apply { isAccessible = true }.get(app.player) as kotlinx.coroutines.flow.MutableStateFlow<ro.voxify.app.player.NowPlaying?>
         // No voice speaks here, so the player is shown as if one did.
         fun speaking(name: String, ms: Long) {
-            fun set() = compose.runOnUiThread { live.value = live.value?.copy(playing = true, preparing = false, error = null, natural = true, elapsedMs = ms, chapterMs = 1_260_000) }
+            fun set() = compose.runOnUiThread { live.value = live.value?.copy(playing = true, preparing = false, error = null, natural = true, elapsedMs = ms, chapterMs = 252_000) }
             repeat(14) { set(); compose.mainClock.advanceTimeBy(100); waitABit() }
             set(); compose.mainClock.advanceTimeByFrame()
             val made = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
@@ -689,7 +689,7 @@ class ScreensTest {
         repeat(20) { waitABit() }
         picture("film-write-1")
         open { first(hasContentDescription("Stilou")).performClick() }
-        pen(page, 0.085f to 0.549f, 0.31f to 0.551f)
+        pen(page, 0.024f to 0.506f, 0.12f to 0.508f, 0.23f to 0.506f, 0.345f to 0.507f)
         for (line in listOf(
             arrayOf(0.2032f to 0.7788f, 0.2095f to 0.7768f, 0.2126f to 0.7749f, 0.2158f to 0.7709f, 0.2158f to 0.7670f, 0.2126f to 0.7650f, 0.2095f to 0.7650f, 0.2032f to 0.7670f, 0.2000f to 0.7709f, 0.2000f to 0.7768f, 0.2032f to 0.7808f, 0.2095f to 0.7828f, 0.2158f to 0.7828f, 0.2221f to 0.7808f, 0.2253f to 0.7788f, 0.2316f to 0.7729f),
             arrayOf(0.2316f to 0.7729f, 0.2379f to 0.7670f, 0.2442f to 0.7650f, 0.2505f to 0.7650f, 0.2537f to 0.7670f, 0.2537f to 0.7808f, 0.2568f to 0.7828f, 0.2663f to 0.7828f, 0.2758f to 0.7788f, 0.2821f to 0.7729f),
@@ -722,7 +722,7 @@ class ScreensTest {
             val s = b.indexOf("vesel")
             app.library.addNote(Note(bookId = id, kind = NoteKind.NOTE, chapter = at.chapter, block = places[0].block, start = s, endBlock = places[0].block, end = b.length, quote = b.substring(s), text = "De povestit copiilor diseară.", color = 1, createdAt = System.currentTimeMillis()))
             val c = blocks[places[2].block].text
-            app.library.addNote(Note(bookId = id, kind = NoteKind.HIGHLIGHT, chapter = at.chapter, block = places[2].block, start = 0, endBlock = places[2].block, end = 40, quote = c.take(40), color = 2, createdAt = System.currentTimeMillis()))
+            app.library.addNote(Note(bookId = id, kind = NoteKind.HIGHLIGHT, chapter = at.chapter, block = places[2].block, start = 0, endBlock = places[2].block, end = c.indexOf(",") , quote = c.substringBefore(","), color = 2, createdAt = System.currentTimeMillis()))
         }
         open { first(hasTestTag("tab-notes")).performClick() }
         picture("film-notes")

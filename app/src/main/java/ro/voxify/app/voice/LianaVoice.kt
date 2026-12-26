@@ -9,10 +9,10 @@ import java.io.IOException
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import kotlin.math.abs
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -113,13 +113,16 @@ class LianaVoice(private val model: LianaModel, private val scope: CoroutineScop
         ensureActive()
         OrtSession.RunOptions().use { options ->
             options.addRunConfigEntry("memory.enable_memory_arena_shrinkage", "cpu:0")
-            val work = async { run(voice, voice.how.input(sounds), options) }
+            // Kept as a result, or a sentence stopped on purpose would look like a voice that failed.
+            val work = async { runCatching { run(voice, voice.how.input(sounds), options) } }
             try {
-                work.await()
-            } catch (e: CancellationException) {
-                options.setTerminate(true)
-                work.join()
-                throw e
+                work.await().getOrThrow()
+            } finally {
+                // The model may only be let go of when it has really stopped: closing what it still uses ends the whole app.
+                withContext(NonCancellable) {
+                    if (work.isActive || work.isCancelled) options.setTerminate(true)
+                    work.join()
+                }
             }
         }
     }

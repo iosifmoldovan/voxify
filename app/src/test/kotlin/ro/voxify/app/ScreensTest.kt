@@ -59,6 +59,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.work.Configuration
@@ -834,10 +835,22 @@ class ScreensTest {
         val line = first(hasText(blocks[at].text.take(20), substring = true))
         line.performTouchInput { longClick(Offset(300f, 40f)) }
         picture("demo-selected")
-        val words = blocks[at].text
-        app.translator.instead = { "@@" }
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `demo, a translation`() {
+        films()
+        val file = File(context.cacheDir, "The Quiet Garden.txt").apply { writeText("The child reads a beautiful book in the garden.\n\nNobody calls him in, and the afternoon goes by slowly, as it does in the best summers.\n\nWhen the light grows thin he turns the page, moves a little closer to the wall, and reads on.\n\n" + "There were other gardens in the town, but none of them had a wall so warm. ".repeat(8)) }
+        app.library.importAll(listOf(Uri.fromFile(file)))
+        val id = (run { app.library.importResults.first() } as ImportResult.Done).bookId
+        run { app.library.describe(app.db.books().get(id)!!, "The Quiet Garden", "", ro.voxify.core.Lang.EN); app.settings.update { it.copy(language = AppLanguage.ROMANIAN) } }
+        start(dark = false)
+        open { first(hasText("The Quiet Garden")).performClick() }
+        open { text("Citește").performClick() }
+        first(hasText("The child reads", substring = true)).performSemanticsAction(SemanticsActions.OnLongClick)
+        picture("demo-chosen")
+        // What ML Kit answers on a phone.
+        app.translator.instead = { "Copilul citește o carte frumoasă în grădină." }
         open { first(hasContentDescription("Definiție și traducere")).performClick() }
-        assertTrue(words.isNotEmpty())
         picture("demo-meaning")
     }
 

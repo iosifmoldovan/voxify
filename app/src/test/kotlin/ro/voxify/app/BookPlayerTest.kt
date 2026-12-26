@@ -267,6 +267,47 @@ class BookPlayerTest {
         assertNull(player.slept.value)
     }
 
+    /** The clock of these tests runs hours ahead while a voice is made, so every pause here is a long one. */
+    @Test fun `after a long pause the voice starts a little earlier, unless told not to`() {
+        player.settings = player.settings.copy(rewind = false)
+        player.play(book, Position(1, 3))
+        waitUntil("playing") { player.now.value?.chapter == 1 && player.isPlaying }
+        fun again(): Pair<Position, Position> {
+            player.pause()
+            idle()
+            val left = player.now.value!!.position
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofHours(2))
+            player.play()
+            waitUntil("playing") { player.isPlaying }
+            return left to player.now.value!!.position
+        }
+        again().let { (left, now) -> assertTrue("$now after $left", now >= left) }
+        player.settings = player.settings.copy(rewind = true)
+        again().let { (left, now) -> assertTrue("$now after $left", now < left) }
+        assertEquals(1, player.now.value!!.chapter)
+    }
+
+    @Test fun `after a jump the listener can go back to where he was`() {
+        player.play(book, Position(0, 2))
+        waitUntil("playing") { player.now.value?.chapter == 0 && player.isPlaying }
+        player.pause()
+        idle()
+        val at = player.now.value!!.position
+        assertNull(player.cameFrom.value)
+        player.jump(5_000)
+        assertNull(player.cameFrom.value)
+        val left = player.now.value!!.position
+        player.goToChapter(1)
+        waitUntil("chapter two") { player.now.value!!.chapter == 1 }
+        player.goToChapter(2)
+        waitUntil("chapter three") { player.now.value!!.chapter == 2 }
+        assertTrue(player.cameFrom.value!!.from in at..left)
+        player.goBack()
+        waitUntil("the old place") { player.now.value!!.chapter == 0 }
+        assertTrue(player.now.value!!.position in at..left)
+        assertNull(player.cameFrom.value)
+    }
+
     @Test fun `a recorded book plays its chapters, also two from one file`() {
         fun wav(name: String, seconds: Int) = File(context.cacheDir, name).apply { writeBytes(world.run { FakeVoice().wav("x".repeat(seconds * 20), Lang.RO) }) }
         val tags = mapOf("2.wav" to AudioTags(album = "Povești", author = "Un autor", durationMs = 20_000), "10.wav" to AudioTags(album = "Povești", title = "Finalul", durationMs = 12_000))

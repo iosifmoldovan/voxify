@@ -101,6 +101,7 @@ import ro.voxify.app.player.NowPlaying
 import ro.voxify.app.tr
 import ro.voxify.core.Block
 import ro.voxify.core.Passage
+import ro.voxify.core.Citation
 import ro.voxify.core.Position
 import ro.voxify.core.Relocation
 
@@ -383,7 +384,7 @@ private fun TextReader(book: Book, open: OpenBook, place: Place, followed: Boole
                             onNote = done { noting = note(chosen, NoteKind.NOTE, settings.lastColor, MarkStyle.MARKER) },
                             onClip = done { app.clip(book, quote, chosen.from) { message(tr("Pus în caietul cărții.", "Added to the book's notebook.")) } },
                             onCorrect = done { correcting = chosen.from.block }.takeIf { chosen.from.block == chosen.to.block },
-                            onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(tr("Citat", "Quote"), quote))) } },
+                            onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(tr("Citat", "Quote"), Citation.of(open.content, quote, chosen.from, chosen.to)))) } },
                             onListen = done { app.player.play(book, chosen.from) },
                             onMeaning = { meaning = quote; selection = null },
                             onExplain = done { asking.explain(open, chosen, settings); sheet = "ask" }.takeIf { settings.hasAi },

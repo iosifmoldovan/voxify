@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Notes
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -143,6 +144,10 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
         "speed" -> Choices(
             tr("Viteza acestei cărți", "Speed of this book"), speeds.map { it to speedLabel(it) }, now.speed, { sheet = null },
             footer = {
+                if (now.recorded) {
+                    SwitchRow(settings.louder, { on -> app.scope.launch { app.settings.update { it.copy(louder = on) } } }, Modifier.padding(top = 8.dp)) { Text(tr("Volum mai mare", "Louder")) }
+                    SwitchRow(settings.shortPauses, { on -> app.scope.launch { app.settings.update { it.copy(shortPauses = on) } } }) { Text(tr("Scurtează pauzele naratorului", "Shorten the narrator's pauses")) }
+                }
                 if (now.speed != settings.speed) TextButton({ sheet = null; app.scope.launch { app.settings.update { it.copy(speed = now.speed) }; app.player.setSpeed(null) } }) { Text(tr("Folosește ${speedLabel(now.speed)} la toate cărțile", "Use ${speedLabel(now.speed)} for all books")) }
             },
         ) { v -> app.player.setSpeed(v.takeIf { it != settings.speed }) }
@@ -180,7 +185,9 @@ private fun PlayerBody(now: NowPlaying, book: Book?, settings: Settings, problem
         val wide = maxWidth > maxHeight && maxHeight < 480.dp
         if (wide) Row(Modifier.fillMaxSize()) {
             CoverOrText(now, book, Modifier.weight(1f).fillMaxHeight())
-            PlayerControls(now, book, settings, problem, onSheet, onSettings, onRead, Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()))
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                PlayerControls(now, book, settings, problem, onSheet, onSettings, onRead, Modifier.verticalScroll(rememberScrollState()), compact = true)
+            }
         } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             CoverOrText(now, book, Modifier.weight(1f).fillMaxWidth())
             PlayerControls(now, book, settings, problem, onSheet, onSettings, onRead, Modifier.widthIn(max = 640.dp))
@@ -233,7 +240,7 @@ private fun Sentence(now: NowPlaying, modifier: Modifier) =
     }
 
 @Composable
-private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onSettings: () -> Unit, onRead: () -> Unit, modifier: Modifier) {
+private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onSettings: () -> Unit, onRead: () -> Unit, modifier: Modifier, /** For a phone on its side, where everything has to fit in half the height. */ compact: Boolean = false) {
     val app = LocalContext.current.app
     val message = LocalMessage.current
     val sleep by app.player.sleep.collectAsStateWithLifecycle()
@@ -246,7 +253,8 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
             Text(notice, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SleepCard(now)
-        Text(now.chapterTitle, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        BackCard(now)
+        Text(now.chapterTitle, style = MaterialTheme.typography.titleMedium, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
         Text(
             listOfNotNull(
                 tr("${now.chapter + 1} din ${now.chapterCount}", "${now.chapter + 1} of ${now.chapterCount}").takeIf { now.chapterCount > 1 },
@@ -264,14 +272,14 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
             Text(clock(shown), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("−" + clock(((now.chapterMs - shown).coerceAtLeast(0) / now.speed).toLong()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 2.dp else 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             IconButton({ app.player.goToChapter(if (now.elapsedMs > 4000 || now.chapter == 0) now.chapter else now.chapter - 1) }, Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipPrevious, tr("Capitolul anterior", "Previous chapter"), Modifier.size(30.dp)) }
             SkipButton(Icons.Rounded.FastRewind, tr("Înapoi", "Back"), settings.skipSeconds) { app.player.jump(-app.player.skipMs) }
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) { PlayButton(now, app.player::toggle, Modifier.size(88.dp), 48) }
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) { PlayButton(now, app.player::toggle, Modifier.size(if (compact) 64.dp else 88.dp), if (compact) 36 else 48) }
             SkipButton(Icons.Rounded.FastForward, tr("Înainte", "Forward"), settings.skipSeconds) { app.player.jump(app.player.skipMs) }
             IconButton({ app.player.goToChapter(now.chapter + 1) }, Modifier.size(48.dp), enabled = now.chapter < now.chapterCount - 1) { Icon(Icons.Rounded.SkipNext, tr("Capitolul următor", "Next chapter"), Modifier.size(30.dp)) }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 0.dp else 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Tool(Icons.Rounded.Speed, speedLabel(now.speed), active = now.speed != settings.speed, description = tr("Viteza ${speedLabel(now.speed)}", "Speed ${speedLabel(now.speed)}")) { onSheet("speed") }
             Tool(Icons.Rounded.Bedtime, when (val s = sleep) { null -> tr("Somn", "Sleep"); is SleepTimer.At -> "${((s.elapsedRealtime - SystemClock.elapsedRealtime()) / 60_000 + 1).coerceAtLeast(1)} min"; SleepTimer.EndOfChapter -> tr("Capitol", "Chapter") }, active = sleep != null) { onSheet("sleep") }
             Tool(Icons.Rounded.BookmarkAdd, tr("Semn", "Mark")) {
@@ -280,6 +288,20 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
             VoiceNoteTool(now) { label, click -> Tool(Icons.Rounded.Mic, label, onClick = click) }
             if (!now.recorded) Tool(Icons.AutoMirrored.Rounded.MenuBook, tr("Citește", "Read"), onClick = onRead)
         }
+    }
+}
+
+/** After a jump: the way back to where the listener was. */
+@Composable
+private fun BackCard(now: NowPlaying) {
+    val player = LocalContext.current.app.player
+    if (player.cameFrom.collectAsStateWithLifecycle().value?.bookId != now.bookId) return
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(player::goBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 12.dp)) {
+            Icon(Icons.AutoMirrored.Rounded.Undo, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(tr("Înapoi unde eram", "Back to where I was"))
+        }
+        Spacer(Modifier.weight(1f))
+        IconButton({ player.cameFrom.value = null }) { Icon(Icons.Rounded.Close, tr("Rămân aici", "Stay here"), Modifier.size(20.dp)) }
     }
 }
 

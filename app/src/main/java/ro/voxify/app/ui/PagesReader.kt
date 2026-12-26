@@ -147,6 +147,7 @@ import ro.voxify.app.tr
 import ro.voxify.core.Found
 import ro.voxify.core.PageBox
 import ro.voxify.core.PageMatch
+import ro.voxify.core.Citation
 import ro.voxify.core.Position
 
 private class PageCache(private val file: File) {
@@ -614,7 +615,7 @@ private fun PagesBody(book: Book, open: OpenBook, place: Place, nav: NavHostCont
                     SelectionActions(
                         onClose = done {}, onColor = { c, style -> app.scope.launch { app.library.addNote(note(part, NoteKind.HIGHLIGHT, c, style)) }; selection = null },
                         onNote = done { noting = note(part, NoteKind.NOTE, settings.lastColor, MarkStyle.MARKER) }, onClip = done { app.clip(book, quoteOf(part), part.from) { message(tr("Pus în caietul cărții.", "Added to the book's notebook.")) } }, onCorrect = null,
-                        onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(tr("Citat", "Quote"), quoteOf(part)))) } }, onListen = done { follow = true; app.player.play(book, part.from) }, onSilence = null,
+                        onCopy = done { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(tr("Citat", "Quote"), Citation.of(open.content, quoteOf(part), part.from, part.to)))) } }, onListen = done { follow = true; app.player.play(book, part.from) }, onSilence = null,
                         onMeaning = { meaning = quoteOf(part); selection = null },
                         onExplain = done { asking.explain(open, part, settings); sheet = "ask" }.takeIf { settings.hasAi },
                     ),

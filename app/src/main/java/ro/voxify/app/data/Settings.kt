@@ -76,6 +76,11 @@ data class Settings(
     val syncFile: String? = null,
     val syncedAt: Long = 0,
     val language: AppLanguage = AppLanguage.SYSTEM,
+    /** After a pause the voice begins a little earlier. */
+    val rewind: Boolean = true,
+    /** For recorded audiobooks: louder than they were made, and with shorter silences. */
+    val louder: Boolean = false,
+    val shortPauses: Boolean = false,
     /** Whose account answers questions about books, and with which model; empty for the first of the account. */
     val ai: AiService = AiService.NONE,
     val aiModel: String = "",
@@ -124,6 +129,9 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val sync = stringPreferencesKey("sync_file")
         val synced = longPreferencesKey("synced_at")
         val language = stringPreferencesKey("app_language")
+        val rewind = booleanPreferencesKey("rewind")
+        val louder = booleanPreferencesKey("louder")
+        val shortPauses = booleanPreferencesKey("short_pauses")
         val ai = stringPreferencesKey("ai_service")
         val aiModel = stringPreferencesKey("ai_model")
         fun secret(name: String) = stringPreferencesKey("secret_$name")
@@ -166,6 +174,9 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             syncFile = p[K.sync],
             syncedAt = p[K.synced] ?: d.syncedAt,
             language = AppLanguage.entries.firstOrNull { it.name == p[K.language] } ?: d.language,
+            rewind = p[K.rewind] ?: d.rewind,
+            louder = p[K.louder] ?: d.louder,
+            shortPauses = p[K.shortPauses] ?: d.shortPauses,
             ai = AiService.entries.firstOrNull { it.name == p[K.ai] } ?: d.ai,
             aiModel = p[K.aiModel] ?: d.aiModel,
             secrets = listOf(ChatGptAccount.ACCOUNT, Assistant.OPENAI, Assistant.CLAUDE).filter { !p[K.secret(it)].isNullOrEmpty() }.toSet(),
@@ -180,6 +191,9 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             p[K.limit] = s.monthlyLimit
             p[K.speed] = s.speed
             p[K.headset] = s.headsetSkipsChapter
+            p[K.rewind] = s.rewind
+            p[K.louder] = s.louder
+            p[K.shortPauses] = s.shortPauses
             p[K.appearance] = s.appearance.name
             p[K.paper] = s.paper.name
             p[K.font] = s.font.name

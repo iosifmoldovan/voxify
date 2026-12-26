@@ -56,6 +56,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -461,6 +462,47 @@ class ScreensTest {
         val sheet = first(hasTestTag("sheet"))
         pen(sheet, *wave(0.3f, 0.2f)); pen(sheet, *wave(0.3f, 0.3f, 15))
         shot("73-tablet-side")
+    }
+
+    /** On its side a phone is lower than the player was made for. */
+    @Test @Config(qualifiers = "ro-rRO-w851dp-h345dp-land-xhdpi") fun `a phone on its side shows whole buttons`() {
+        fill()
+        start(dark = true)
+        shot("80-side-home")
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        shot("81-side-book")
+        open { first(hasText("Ascultă")).performClick() }
+        waitUntil("the player") { app.player.now.value != null }
+        for (label in listOf("Somn", "Semn", "Notiță", "Citește")) {
+            val node = first(hasText(label) or hasContentDescription(label)).fetchSemanticsNode()
+            org.junit.Assert.assertEquals("$label is cut", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+        }
+        shot("82-side-player")
+        compose.runOnUiThread { app.player.goToChapter(4) }
+        shot("83-side-player-back")
+        first(hasText("Înapoi unde eram")).assertExists()
+        open { first(hasContentDescription("Mod mașină")).performClick() }
+        val mark = first(hasContentDescription("Pune un semn")).fetchSemanticsNode()
+        org.junit.Assert.assertEquals(mark.size.height.toFloat(), mark.boundsInRoot.height, 1f)
+        shot("84-side-car")
+        open { first(hasContentDescription("Ieși din modul mașină")).performClick() }
+        open { first(hasText("Citește") or hasContentDescription("Citește")).performClick() }
+        repeat(10) { waitABit() }
+        shot("85-side-reader")
+    }
+
+    @Test fun `one search goes through books and notes`() {
+        fill()
+        start(dark = false)
+        open { first(hasTestTag("tab-library")).performClick() }
+        open { first(hasSetTextAction()).performTextInput("vremi și ce oameni") }
+        first(hasText("În notițele tale")).assertExists()
+        shot("86-shelf-search")
+        first(hasSetTextAction()).performTextReplacement("Liviu")
+        shot("87-shelf-author")
+        first(hasSetTextAction()).performTextReplacement("")
+        open { first(hasText("Autor")).performClick() }
+        shot("88-authors", "Liviu Rebreanu")
     }
 
     @Test fun `the whole app changes to English`() {

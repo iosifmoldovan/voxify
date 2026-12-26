@@ -54,6 +54,7 @@ import ro.voxify.app.voice.NoVoiceException
 import ro.voxify.core.Chunk
 import ro.voxify.core.Position
 import ro.voxify.core.Relocation
+import ro.voxify.core.Rewind
 import ro.voxify.core.Segment
 
 data class NowPlaying(
@@ -123,6 +124,7 @@ class BookPlayer(
             val voiceChanged = value.naturalVoice != field.naturalVoice || value.voice != field.voice || value.hasGoogleKey != field.hasGoogleKey
             field = value
             applySpeed()
+            applySound()
             // Recordings already queued belong to the old voice.
             if (voiceChanged) loaded?.takeIf { it.open.content.audio == null }?.let { l -> currentPosition()?.let { show(l, it) } }
         }
@@ -134,6 +136,12 @@ class BookPlayer(
     val slept = MutableStateFlow<Slept?>(null)
     private var sleepSetAt: Slept? = null
     private var heardSince = 0
+    /** Where the listener was before going somewhere else in the book, until the new place has been listened to for a while. */
+    val cameFrom = MutableStateFlow<Slept?>(null)
+    private var heardHere = 0
+    /** When the voice fell silent; forgotten once the listener chooses a place. */
+    private var silentSince: Long? = null
+    private val boost = Boost()
 
     /** The speed of this book, or null when it follows the usual one. */
     private var ownSpeed: Float? = null
@@ -151,6 +159,7 @@ class BookPlayer(
     init {
         player.addListener(object : Player.Listener {
             override fun onEvents(p: Player, events: Player.Events) = refresh()
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = applySound()
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) correctStart()
                 if (state == Player.STATE_ENDED) chapterEnded()
@@ -158,7 +167,7 @@ class BookPlayer(
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // Losing audio focus or unplugging headphones pauses the inner player directly.
                 wantsToPlay = playWhenReady
-                if (!playWhenReady) save()
+                if (!playWhenReady) { silentSince = SystemClock.elapsedRealtime(); save() }
             }
             override fun onPlayerError(error: PlaybackException) {
                 val cause = generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is NoVoiceException }
@@ -172,7 +181,28 @@ class BookPlayer(
 
     // region Commands from the app
 
-    fun play(book: Book, at: Position = book.position) = openAt(book, at, play = true)
+    fun play(book: Book, at: Position = book.position) {
+        if (loaded?.book?.id == book.id && isFar(at)) leave()
+        openAt(book, at, play = true)
+    }
+
+    private fun isFar(to: Position): Boolean {
+        val index = loaded?.open?.index ?: return false
+        return abs(index.charsBefore(to) - index.charsBefore(currentPosition() ?: return false)) > FAR_MS / 1000 * Chunk.CHARS_PER_SECOND
+    }
+
+    /** Several steps in a row, as when looking for a place, still lead back to where they began. */
+    private fun leave() {
+        val l = loaded ?: return
+        if (cameFrom.value?.bookId != l.book.id || heardHere > 50) cameFrom.value = currentPosition()?.let { Slept(l.book.id, it) }
+        heardHere = 0
+    }
+
+    fun goBack() {
+        val to = cameFrom.value?.takeIf { it.bookId == loaded?.book?.id }?.from
+        cameFrom.value = null
+        if (to != null) travel(to)
+    }
 
     /** Brings back the last book, paused, after Android has closed the app. False when there is none. */
     suspend fun reopenLast(): Boolean {
@@ -190,10 +220,22 @@ class BookPlayer(
         loading = scope.launch {
             val open = library.open(book.id) ?: return@launch close()
             val atEnd = open.index.total > 0 && open.index.charsBefore(at) >= open.index.total
-            val place = withContext(Dispatchers.Default) { (if (atEnd) null else open.placeFor(at)) ?: open.placeFor(Position()) }
+            // Going on with a book from where it was left.
+            val away = book.openedAt?.takeIf { at == book.position }?.let { (System.currentTimeMillis() - it).coerceAtLeast(0) } ?: 0
+            val place = withContext(Dispatchers.Default) { (if (atEnd) null else open.placeFor(at)?.let { if (play && it == at) open.earlier(it, away) else it }) ?: open.placeFor(Position()) }
+            silentSince = if (play) null else SystemClock.elapsedRealtime() - away
             ownSpeed = book.speed
             if (place == null) close() else show(Loaded(book, open), place)
         }
+    }
+
+    private fun OpenBook.earlier(at: Position, silentMs: Long) = if (settings.rewind) Rewind.from(chunks(at.chapter), at, Rewind.seconds(silentMs), content.audio != null) else at
+
+    /** Both are only for recordings: a voice made here is already as loud and as quick as it should be. */
+    private fun applySound() {
+        val recorded = loaded?.open?.content?.audio != null
+        if (player.skipSilenceEnabled != (recorded && settings.shortPauses)) player.skipSilenceEnabled = recorded && settings.shortPauses
+        boost.set(player.audioSessionId, recorded && settings.louder)
     }
 
     fun setSpeed(value: Float?) {
@@ -222,12 +264,12 @@ class BookPlayer(
 
     fun toggle() { if (isPlaying || (wantsToPlay && failure == null)) pause() else play() }
 
-    fun goTo(position: Position) = travel(position)
+    fun goTo(position: Position) { if (isFar(position)) leave(); travel(position) }
 
     /** Moves a paused voice to where reading stopped, without counting it as listening. */
     fun follow(position: Position) { if (!wantsToPlay) travel(position, heard = false) }
 
-    fun goToChapter(index: Int) { if (index in chapterRange()) travel(Position(index), back = index == chapter - 1) }
+    fun goToChapter(index: Int) { if (index in chapterRange() && (index != chapter || elapsed() > FAR_MS)) leave(); if (index in chapterRange()) travel(Position(index), back = index == chapter - 1) }
 
     /** Finding a chapter with something to say can take a moment, so it stays off the main thread. */
     private fun travel(position: Position, back: Boolean = false, heard: Boolean = true) {
@@ -236,12 +278,13 @@ class BookPlayer(
         loading = scope.launch {
             val place = withContext(Dispatchers.Default) { target.open.placeFor(position, back) }
             if (place == null || loaded !== target) return@launch
+            silentSince = null
             show(target, place)
             if (heard) save()
         }
     }
 
-    fun seekInChapter(ms: Long) { seekWithin(ms); save() }
+    fun seekInChapter(ms: Long) { if (abs(ms - elapsed()) > FAR_MS) leave(); seekWithin(ms); save() }
 
     fun jump(ms: Long) {
         val l = loaded ?: return
@@ -265,6 +308,7 @@ class BookPlayer(
         chunks = emptyList()
         startAt = null
         failure = null
+        cameFrom.value = null
         sleep.value = null
         player.stop()
         player.clearMediaItems()
@@ -317,6 +361,7 @@ class BookPlayer(
             )
             player.setPlaybackSpeed(speed)
         }
+        applySound()
         scope.launch(Dispatchers.Default) { target.open.spoken(index + 1, 1); target.open.spoken(index - 1, -1) }
     }
 
@@ -392,6 +437,7 @@ class BookPlayer(
     }
 
     private fun seekWithin(ms: Long) {
+        silentSince = null
         if (loaded != null) spotAt(ms).let { move { player.seekTo(it.chunk, it.ms) } }
     }
 
@@ -422,6 +468,7 @@ class BookPlayer(
                     if (++sinceSaved >= 10) save()
                     // Listening on for a while means that the place was found.
                     if (slept.value != null && ++heardSince > 150) slept.value = null
+                    if (++heardHere > 450) cameFrom.value = null
                     delay(400)
                 }
             }
@@ -503,7 +550,13 @@ class BookPlayer(
             if (failure != null) narrator.retryNow()
             failure = null
             loaded?.let { l ->
-                if (player.playbackState == Player.STATE_ENDED) l.open.placeFor(Position())?.let { show(l, it) } else player.prepare()
+                if (player.playbackState == Player.STATE_ENDED) l.open.placeFor(Position())?.let { show(l, it) }
+                else {
+                    val at = currentPosition()
+                    val from = if (at == null) null else l.open.earlier(at, silentSince?.let { SystemClock.elapsedRealtime() - it } ?: 0)
+                    if (from != null && from != at) show(l, from) else player.prepare()
+                }
+                silentSince = null
             }
         }
         player.playWhenReady = playWhenReady
@@ -548,6 +601,7 @@ class BookPlayer(
     }
 
     override fun handleRelease(): ListenableFuture<*> {
+        boost.release()
         player.release()
         return Futures.immediateVoidFuture()
     }
@@ -588,6 +642,8 @@ class BookPlayer(
 
     companion object {
         private const val FADE_MS = 12_000f
+        /** A move longer than this is a jump one may want to take back. */
+        private const val FAR_MS = 45_000L
 
         private val IDLE_COMMANDS: Player.Commands = Player.Commands.Builder()
             .addAll(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA, Player.COMMAND_RELEASE)

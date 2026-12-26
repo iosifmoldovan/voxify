@@ -61,23 +61,23 @@ fun CarMode(now: NowPlaying, book: Book?, skipSeconds: Int, onMark: () -> Unit, 
     }
 
     @Composable
-    fun Buttons(modifier: Modifier) = Column(modifier.padding(horizontal = 24.dp), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) { PlayButton(now, player::toggle, Modifier.size(136.dp), 76) }
+    fun Buttons(modifier: Modifier, low: Boolean = false) = Column(modifier.padding(horizontal = 24.dp), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
+        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) { PlayButton(now, player::toggle, Modifier.size(if (low) 100.dp else 136.dp), if (low) 60 else 76) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("−" + clock(((now.chapterMs - now.elapsedMs).coerceAtLeast(0) / now.speed).toLong()), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            ProgressLine(if (now.chapterMs == 0L) 0f else now.elapsedMs.toFloat() / now.chapterMs, Modifier.padding(top = 14.dp), MaterialTheme.colorScheme.tertiary, 10.dp)
+            ProgressLine(if (now.chapterMs == 0L) 0f else now.elapsedMs.toFloat() / now.chapterMs, Modifier.padding(top = if (low) 6.dp else 14.dp), MaterialTheme.colorScheme.tertiary, 10.dp)
         }
-        Row(Modifier.fillMaxWidth().height(120.dp), verticalAlignment = Alignment.CenterVertically) {
-            Big(Icons.Rounded.Replay, "$skipSeconds s", tr("Înapoi $skipSeconds secunde", "Back $skipSeconds seconds"), Modifier.weight(1f)) { player.jump(-player.skipMs) }
+        Row(Modifier.fillMaxWidth().height(if (low) 88.dp else 120.dp), verticalAlignment = Alignment.CenterVertically) {
+            Big(Icons.Rounded.Replay, "$skipSeconds s", tr("Înapoi $skipSeconds secunde", "Back $skipSeconds seconds"), Modifier.weight(1f), low) { player.jump(-player.skipMs) }
             VerticalDivider(Modifier.height(72.dp))
-            Big(Icons.Rounded.BookmarkAdd, tr("Semn", "Mark"), tr("Pune un semn", "Add a mark"), Modifier.weight(1f), onMark)
+            Big(Icons.Rounded.BookmarkAdd, tr("Semn", "Mark"), tr("Pune un semn", "Add a mark"), Modifier.weight(1f), low, onMark)
         }
     }
 
     // Covers the player whole, so that a touch beside a button does nothing.
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clickable(interactionSource = null, indication = null) {}.systemBarsPadding()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            if (maxWidth > maxHeight) Row(Modifier.fillMaxSize().padding(top = 8.dp)) { About(Modifier.weight(1f).fillMaxHeight().padding(vertical = 24.dp)); Buttons(Modifier.weight(1f).fillMaxHeight()) }
+            if (maxWidth > maxHeight) Row(Modifier.fillMaxSize().padding(top = 8.dp)) { About(Modifier.weight(1f).fillMaxHeight().padding(vertical = 24.dp)); Buttons(Modifier.weight(1f).fillMaxHeight(), low = this@BoxWithConstraints.maxHeight < 400.dp) }
             else Column(Modifier.fillMaxSize().padding(top = 72.dp, bottom = 12.dp)) { About(Modifier.weight(0.75f).fillMaxWidth()); Buttons(Modifier.weight(1f).fillMaxWidth()) }
         }
         IconButton(onClose, Modifier.padding(8.dp).size(64.dp)) { Icon(Icons.Rounded.Close, tr("Ieși din modul mașină", "Leave car mode"), Modifier.size(36.dp)) }
@@ -85,9 +85,9 @@ fun CarMode(now: NowPlaying, book: Book?, skipSeconds: Int, onMark: () -> Unit, 
 }
 
 @Composable
-private fun Big(icon: ImageVector, label: String, spoken: String, modifier: Modifier, onClick: () -> Unit) = Column(
+private fun Big(icon: ImageVector, label: String, spoken: String, modifier: Modifier, low: Boolean, onClick: () -> Unit) = Column(
     modifier.fillMaxHeight().clip(MaterialTheme.shapes.large).clickable(onClick = onClick).semantics(mergeDescendants = true) { contentDescription = spoken }, Arrangement.Center, Alignment.CenterHorizontally,
 ) {
-    Icon(icon, null, Modifier.size(60.dp))
+    Icon(icon, null, Modifier.size(if (low) 44.dp else 60.dp))
     Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium)
 }

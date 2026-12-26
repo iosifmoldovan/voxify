@@ -172,6 +172,7 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
                 FlowRow(Modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(10, 15, 30).forEach { n -> FilterChip(settings.skipSeconds == n, { set { it.copy(skipSeconds = n) } }, { Text(tr("$n secunde", "$n seconds")) }) }
                 }
+                SwitchRow(settings.rewind, { on -> set { it.copy(rewind = on) } }) { Text(tr("După o pauză, pornește puțin mai din urmă", "After a pause, start a little earlier")) }
             }
 
             SectionTitle(tr("Căști și mașină", "Headphones and car"))

@@ -33,8 +33,9 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,14 +67,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import ro.voxify.app.app
 import kotlinx.coroutines.launch
+import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.BookSort
 import ro.voxify.app.data.Collection
 import ro.voxify.app.data.ImportProgress
 import ro.voxify.app.data.Settings
 import ro.voxify.app.tr
+import ro.voxify.core.Authors
+import ro.voxify.core.ShelfText
 
 private enum class Shelf(private val ro: String, private val en: String) {
     ALL("Toate", "All"), READING("În curs", "In progress"), NEW("Neîncepute", "Not started"), FAVORITE("Favorite", "Favorites"), DONE("Terminate", "Finished");
@@ -108,12 +112,15 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
     var authors by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val add = addBooks()
+    val photograph = photographPages()
+    val found = shelfSearch(query)
+    val more = remember(query) { mutableStateListOf<String>() }
 
     val all = books ?: return
     val collection = collections.firstOrNull { it.id == collectionId }
     val chosen = remember(collection, inCollections) { collection?.let { c -> inCollections.filter { it.collectionId == c.id }.map { it.bookId }.toSet() } }
-    val byAuthor = author?.takeIf { a -> all.any { a in authorsOf(it) } }
-    val shown = all.filter { it.on(shelf) && (chosen == null || it.id in chosen) && (byAuthor == null || byAuthor in authorsOf(it)) && matches(it, query) }.sortedWith(settings.sort.order())
+    val byAuthor = author?.takeIf { a -> all.any { it.isBy(a) } }
+    val shown = all.filter { it.on(shelf) && (chosen == null || it.id in chosen) && (byAuthor == null || it.isBy(byAuthor)) && matches(it, query) }.sortedWith(settings.sort.order())
 
     LazyVerticalGrid(
         GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
@@ -122,15 +129,18 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
     ) {
         fun full(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
         full {
-            ScreenTitle(tr("Bibliotecă", "Library")) { if (all.isNotEmpty()) AddButton(add) }
+            ScreenTitle(tr("Bibliotecă", "Library")) {
+                IconButton(photograph) { Icon(Icons.Rounded.PhotoCamera, tr("Fotografiază pagini", "Photograph pages")) }
+                if (all.isNotEmpty()) AddButton(add)
+            }
         }
         import?.let { state -> full { ImportCard(state) } }
         if (all.isEmpty()) {
             if (import == null) full { FirstBook(add) }
             return@LazyVerticalGrid
         }
-        if (all.size > 6) full {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(tr("Caută după titlu sau autor", "Search by title or author")) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, tr("Șterge căutarea", "Clear the search")) } }, singleLine = true, shape = RoundedCornerShape(14.dp))
+        full {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(tr("Caută cărți și pasaje", "Search books and passages")) }, leadingIcon = { Icon(Icons.Rounded.Search, null) }, trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, tr("Șterge căutarea", "Clear the search")) } }, singleLine = true, shape = RoundedCornerShape(14.dp))
         }
         full {
             LazyRow(Modifier.bleed(20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
@@ -144,8 +154,8 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
                         }
                     }
                 }
-                if (byAuthor != null) item { FilterChip(true, { author = null }, { Text(byAuthor) }, trailingIcon = { Icon(Icons.Rounded.Close, tr("Arată toți autorii", "Show all authors"), Modifier.size(18.dp)) }) }
-                else if (all.flatMap(::authorsOf).distinct().size > 1) item { FilterChip(false, { authors = true }, { Text(tr("Autor", "Author")) }) }
+                if (byAuthor != null) item { FilterChip(true, { author = null }, { Text(authorNames(all)[byAuthor]?.first ?: tr("Fără autor", "No author")) }, trailingIcon = { Icon(Icons.Rounded.Close, tr("Arată toți autorii", "Show all authors"), Modifier.size(18.dp)) }) }
+                else if (authorNames(all).let { it.size > 1 || it.isNotEmpty() && all.any { b -> b.isBy(NO_AUTHOR) } }) item { FilterChip(false, { authors = true }, { Text(tr("Autor", "Author")) }) }
                 items(Shelf.entries.filter { s -> s == Shelf.ALL || all.any { it.on(s) } }) { s ->
                     FilterChip(shelf == s && chosen == null, { shelf = s; collectionId = null }, { Text("${s.label} · ${all.count { it.on(s) }}") })
                 }
@@ -157,10 +167,11 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
                 }
             }
         }
-        if (shown.isEmpty()) full { Text(if (query.isNotBlank()) tr("Nicio carte nu se potrivește căutării.", "No books match your search.") else if (chosen != null) tr("Colecția e goală. Pune cărți în ea din meniul fiecărei cărți.", "This collection is empty. Add books to it from each book's menu.") else tr("Nicio carte aici deocamdată.", "No books here yet."), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (shown.isEmpty() && found == null) full { Text(if (query.isNotBlank()) tr("Nicio carte nu se potrivește căutării.", "No books match your search.") else if (chosen != null) tr("Colecția e goală. Pune cărți în ea din meniul fiecărei cărți.", "This collection is empty. Add books to it from each book's menu.") else tr("Nicio carte aici deocamdată.", "No books here yet."), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(shown, key = { it.id }) { book ->
             BookTile(book) { nav.navigate("book/${book.id}") }
         }
+        if (found != null) passages(found, ShelfText.wanted(query).orEmpty(), more, nav)
     }
     editing?.let { EditCollectionDialog(it) { editing = null } }
     if (authors) AuthorsSheet(all, { authors = false }) { authors = false; author = it }
@@ -180,17 +191,22 @@ private fun BookSort.order(): Comparator<Book> {
     }
 }
 
-private fun authorsOf(book: Book) = book.author.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+/** Authors by the same name for each way of writing it, see [Authors.key]. */
+private fun authorNames(books: List<Book>) = Authors.group(books.map { it.author })
+private const val NO_AUTHOR = ""
+private fun Book.isBy(key: String) = Authors.split(author).let { names -> if (key == NO_AUTHOR) names.isEmpty() else names.any { Authors.key(it) == key } }
 
 private fun matches(book: Book, query: String) = query.isBlank() || book.title.contains(query.trim(), true) || book.author.contains(query.trim(), true)
 
 @Composable
 private fun AuthorsSheet(books: List<Book>, onClose: () -> Unit, onPick: (String) -> Unit) = ModalBottomSheet(onClose) {
     val words = remember(ro.voxify.app.Texts.locale) { java.text.Collator.getInstance(ro.voxify.app.Texts.locale) }
-    val list = remember(books) { books.flatMap(::authorsOf).groupingBy { it }.eachCount().toList().sortedWith(compareBy(words) { it.first }) }
+    val list = remember(books) { authorNames(books).toList().sortedWith(compareBy(words) { it.second.first }) }
+    val nobody = remember(books) { books.count { it.isBy(NO_AUTHOR) } }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(list) { (name, n) ->
-            Row(Modifier.fillMaxWidth().clickable { onPick(name) }.padding(horizontal = 24.dp, vertical = 14.dp)) {
+        items(if (nobody == 0) list else list + (NO_AUTHOR to (tr("Fără autor", "No author") to nobody))) { (key, named) ->
+            val (name, n) = named
+            Row(Modifier.fillMaxWidth().clickable { onPick(key) }.padding(horizontal = 24.dp, vertical = 14.dp)) {
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Text(count(n.toLong(), tr("carte", "book"), tr("cărți", "books")), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

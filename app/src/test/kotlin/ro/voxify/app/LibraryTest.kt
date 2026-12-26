@@ -38,6 +38,7 @@ import ro.voxify.app.data.NoteKind
 import ro.voxify.app.data.PdfExtractor
 import ro.voxify.app.data.PrintedPages
 import ro.voxify.app.data.Source
+import kotlinx.coroutines.flow.last
 import ro.voxify.app.data.VoxifyDb
 import ro.voxify.core.Backup
 import ro.voxify.core.Lang
@@ -65,6 +66,35 @@ class LibraryTest {
         val skipped = open.content.chapters.flatMap { it.blocks }.mapNotNull { it.skip }.toSet()
         assertTrue(skipped.containsAll(listOf(SkipReason.PAGE_NUMBER, SkipReason.HEADER_FOOTER, SkipReason.TOC, SkipReason.FRONT_MATTER, SkipReason.BIBLIOGRAPHY)))
         assertEquals(Lang.RO, book.lang)
+    }
+
+    @Test fun `an old book gets the name on its cover, unless somebody has named it`() {
+        val file = File(context.cacheDir, "12-amintiri-din-copilarie-web.pdf").apply { writeBytes(pdf.readBytes()) }
+        val book = world.book(file)
+        fun again() {
+            File(world.library.dir(book.id), "named").delete()
+            Library(context, world.db, world.scope)
+            waitUntil("the names", 60) { File(world.library.dir(book.id), "named").exists() }
+        }
+        world.run { world.db.books().describe(book.id, "12-amintiri-din-copilarie-web", "", Lang.RO) }
+        again()
+        world.run { world.db.books().get(book.id)!! }.let { assertEquals("Amintiri din copilărie", it.title); assertEquals("Radu Rosetti", it.author) }
+        world.run { world.db.books().describe(book.id, "Cartea bunicului", "", Lang.RO) }
+        again()
+        world.run { world.db.books().get(book.id)!! }.let { assertEquals("Cartea bunicului", it.title); assertEquals("Radu Rosetti", it.author) }
+    }
+
+    @Test fun `words are found in all books, also after a correction`() {
+        val a = world.book(world.text("a.txt", "Capitolul 1\n\nHarul Domnului este nou în fiecare dimineață.\n\nAlt rând despre altceva."))
+        val b = world.book(world.text("b.txt", "Capitolul 1\n\nNimic aici.\n\nDoar harul domnului la sfârșit."))
+        fun find(query: String) = world.run { world.library.search(ro.voxify.core.ShelfText.wanted(query)!!).last() }
+        val hits = find("harul DOMNULUI")
+        assertEquals(setOf(a.id, b.id), hits.map { it.book.id }.toSet())
+        assertEquals(listOf(1, 1), hits.map { it.all })
+        val at = hits.first { it.book.id == b.id }.passages.single().found.at
+        world.run { world.library.correct(b.id, at.chapter, at.block, "Doar mila lui la sfârșit.") }
+        assertEquals(listOf(a.id), find("harul domnului").map { it.book.id })
+        assertEquals(listOf(b.id), find("mila lui").map { it.book.id })
     }
 
     @Test fun `the same file is not added twice`() {

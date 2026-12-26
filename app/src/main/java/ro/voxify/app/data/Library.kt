@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -51,6 +53,12 @@ import ro.voxify.core.Chapter
 import ro.voxify.core.Chunk
 import ro.voxify.core.DocxParser
 import ro.voxify.core.EpubParser
+import ro.voxify.core.FileName
+import ro.voxify.core.Named
+import ro.voxify.core.PdfPage
+import ro.voxify.core.ShelfPassage
+import ro.voxify.core.ShelfText
+import ro.voxify.core.TitlePage
 import ro.voxify.core.Language
 import ro.voxify.core.Lang
 import ro.voxify.core.Narration
@@ -89,6 +97,9 @@ sealed interface ImportResult {
     data class Done(val bookId: String, val note: String?) : ImportResult
     data class Failed(val message: String) : ImportResult
 }
+
+/** What was found in one book; [all] may be more than the [passages] that are kept. */
+class ShelfHit(val book: Book, val passages: List<ShelfPassage>, val all: Int)
 
 enum class Source { EYES, EARS }
 
@@ -254,7 +265,7 @@ class Library(
         }
     }
 
-    private fun bookName(name: String) = name.substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { tr("Carte fără titlu", "Untitled book") }
+    private fun bookName(name: String) = name.substringBeforeLast('.').let { if (FileName.isRaw(it)) FileName.title(it) else it }.replace('_', ' ').replace(Regex("\\s+"), " ").trim().ifEmpty { tr("Carte fără titlu", "Untitled book") }
 
     /** Text shared from another app becomes a book of its own. */
     fun importText(title: String?, text: String) = scope.launch {
@@ -295,8 +306,15 @@ class Library(
     private fun findBible() { bibleId.value = root.listFiles()?.filter { File(it, BIBLE).exists() && File(it, "content.json").exists() }?.maxByOrNull { it.lastModified() }?.name }
     init { scope.launch(Dispatchers.IO) { tidying.join(); findBible() } }
 
-    private suspend fun importOne(uri: Uri, done: String? = null) {
-        val name = displayName(uri)
+    /** Pages of paper, photographed one after the other into a PDF, become a book whose text is recognised. */
+    fun importPhotos(uri: Uri) = scope.launch {
+        tidying.join()
+        val day = java.time.format.DateTimeFormatter.ofPattern("d MMM, HH.mm", ro.voxify.app.Texts.locale).format(java.time.LocalDateTime.now())
+        importOne(uri, name = tr("Pagini fotografiate, $day", "Photographed pages, $day") + ".pdf", ownName = true)
+    }
+
+    /** With [ownName] the book is called [name] whatever the file says. */
+    private suspend fun importOne(uri: Uri, done: String? = null, name: String = displayName(uri), ownName: Boolean = false) {
         _import.value = ImportProgress(name, null)
         val id = UUID.randomUUID().toString()
         val dir = dir(id)
@@ -311,7 +329,7 @@ class Library(
                     dir.deleteRecursively()
                     return@withContext ImportResult.Done(it.id, tr("„${it.title}” este deja în bibliotecă.", "“${it.title}” is already in your library."))
                 }
-                val book = parse(id, file, name, fingerprint)
+                val book = parse(id, file, name, fingerprint, ownName)
                 db.books().insert(book)
                 ImportResult.Done(id, if (File(dir, BIBLE).exists()) bibleNote(File(dir, BIBLE).readText()) else if (book.hasText) done else tr("PDF-ul conține poze ale paginilor. Recunosc textul acum; între timp îl poți citi, iar la final îl poți și asculta.", "This PDF is made of page pictures. Its text is being recognised now; you can read it meanwhile, and listen to it once that is done."))
             } catch (e: Throwable) {
@@ -339,9 +357,9 @@ class Library(
 
     private class MobiException : Exception()
 
-    private fun parse(id: String, file: File, name: String, fingerprint: String): Book {
+    private fun parse(id: String, file: File, name: String, fingerprint: String, ownName: Boolean = false): Book {
         val dir = dir(id)
-        val fallback = bookName(name)
+        val fallback = if (ownName) name.substringBeforeLast('.') else bookName(name)
         val format = detect(file, name)
         var hasText = true
         var picturePages = 0
@@ -370,8 +388,13 @@ class Library(
                 val lang = Language.detect(cleaner.sample)
                 val chapters = if (hasText) cleaner.clean(lang)
                 else listOf(Chapter(tr("Pagini", "Pages"), raw.pages.indices.map { Block(BlockKind.IMAGE, "", page = it) }))
-                val title = raw.title.takeIf { it.length > 2 && !it.contains("Microsoft Word", true) && !Regex("\\.(docx?|indd|qxd|pdf|rtf)$", RegexOption.IGNORE_CASE).containsMatchIn(it) && it != "untitled" }
-                ro.voxify.core.ParsedBook(BookContent(title ?: fallback, raw.author, lang, chapters), null)
+                val named = if (ownName) Named(fallback, "") else name(raw.pages, name)
+                val title = raw.title.takeIf { !ownName && it.length > 2 && !it.contains("Microsoft Word", true) && !FileName.isRaw(it) && it.lowercase() != "untitled" } ?: named.title.ifEmpty { fallback }
+                // Whoever set the pages is often written down as the author, so a name on the cover comes first.
+                val author = named.author.ifEmpty { raw.author.takeUnless { ownName || it.lowercase() in nobody }.orEmpty() }
+                // Pictures of pages tell their name once they are read.
+                if (hasText || ownName) File(dir, NAMED).createNewFile()
+                ro.voxify.core.ParsedBook(BookContent(title, author, lang, chapters), null)
             }
         }
         val content = parsed.content.copy(title = parsed.content.title.ifBlank { fallback })
@@ -387,6 +410,60 @@ class Library(
             hasCover = picture != null, hasText = hasText, totalChars = total, addedAt = System.currentTimeMillis(), picturePages = picturePages,
         )
     }
+
+    /** What the first pages say, helped by the name of the [file] and by the headers of some of the other pages. */
+    private fun name(pages: List<PdfPage>, file: String): Named =
+        runCatching { TitlePage(pages.take(FRONT), pages.drop(FRONT).let { rest -> rest.filterIndexed { i, _ -> i % (rest.size / 40 + 1) == 0 } }, file.substringBeforeLast('.')).find() }.getOrDefault(Named("", ""))
+
+    /** Books added before the app looked at their first pages. A title that somebody wrote stays, and so does an author. */
+    private val renaming = scope.launch(Dispatchers.IO) {
+        tidying.join()
+        for (book in db.books().all().first()) {
+            val mark = File(dir(book.id), NAMED)
+            if (book.format != BookFormat.PDF || !book.hasText || mark.exists() || File(dir(book.id), BIBLE).exists()) continue
+            if (book.author.isBlank() || FileName.isRaw(book.title)) runCatching {
+                val scans = recognised(book.id)
+                val pages = if (scans.exists() && book.picturePages == 0) OcrPages.toPdf(scans.listFiles().orEmpty().filter { it.name.endsWith(".json") }.sortedBy { it.name.substringBefore('.').toIntOrNull() ?: 0 }.map { json.decodeFromString(OcrPage.serializer(), it.readText()) })
+                else PdfLines(context, source(book)).use { pdf -> (0 until pdf.doc.numberOfPages).let { all -> all.filter { it < FRONT || it % (all.last / 40 + 1) == 0 } }.map(pdf::page) }
+                rename(book.id, name(pages, book.title))
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            runCatching { mark.createNewFile() }
+        }
+    }
+
+    private suspend fun rename(id: String, named: Named) {
+        val book = db.books().get(id) ?: return
+        val title = if (FileName.isRaw(book.title)) named.title.ifEmpty { FileName.title(book.title) } else book.title
+        val author = book.author.ifBlank { named.author }
+        if (title != book.title || author != book.author) describe(book, title, author, book.lang)
+    }
+
+    // region Searching all books
+
+    /** Goes through the books, those opened last first, and tells after each what has been found so far. */
+    fun search(wanted: String): Flow<List<ShelfHit>> = flow {
+        val hits = ArrayList<ShelfHit>()
+        for (book in db.books().all().first()) {
+            if (book.isAudio || !book.hasText) continue
+            val (some, all) = runCatching { shelfText(book.id)?.useLines { ShelfText.find(it, wanted, MOST_PASSAGES) } }.getOrNull() ?: continue
+            if (all > 0) { hits += ShelfHit(book, some, all); emit(hits.toList()) }
+            kotlinx.coroutines.yield()
+        }
+        emit(hits.toList())
+    }.flowOn(Dispatchers.IO)
+
+    /** The text of a book made ready for searching. It is made once, and again when the text changes. */
+    private fun shelfText(id: String): File? {
+        val file = File(dir(id), SHELF)
+        if (file.exists()) return file
+        val content = File(dir(id), "content.json").takeIf { it.exists() } ?: return null
+        val temp = File(dir(id), "$SHELF.${UUID.randomUUID()}")
+        temp.writeText(ShelfText.write(json.decodeFromString<BookContent>(content.readText())))
+        temp.renameTo(file)
+        return file
+    }
+
+    // endregion
 
     private fun decodeCover(bytes: ByteArray): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -460,6 +537,7 @@ class Library(
             val temp = File(dir(id), "content.tmp")
             temp.writeText(json.encodeToString(BookContent.serializer(), content))
             temp.renameTo(target)
+            File(dir(id), SHELF).delete()
         }
         val fresh = OpenBook(id, content, words())
         loadLock.withLock { opened[id] = fresh }
@@ -491,7 +569,7 @@ class Library(
             db.books().gainText(id, content.lang, index.total, index.charsBefore(at), at.chapter, at.block)
         }
         true
-    }
+    }.also { found -> if (found && !File(dir(id), NAMED).exists()) { rename(id, withContext(Dispatchers.Default) { name(OcrPages.toPdf(pages), db.books().get(id)?.title.orEmpty()) }); withContext(Dispatchers.IO) { File(dir(id), NAMED).createNewFile() } } }
 
     /**
      * Builds a printed PDF again with the text recognised on its [scanned] pages. The reading place, notes and corrections
@@ -749,6 +827,13 @@ class Library(
         const val MAX_STEP = 5_000L
         /** Marks the folder of a Bible; it holds the verses that were not found. */
         const val BIBLE = "bible.txt"
+        /** Marks a book whose first pages were already searched for its title and author. */
+        const val NAMED = "named"
+        const val SHELF = "shelf.txt"
+        const val MOST_PASSAGES = 40
+        /** The pages at the front, where a book tells its name. */
+        const val FRONT = 8
+        val nobody = setOf("", "admin", "administrator", "user", "utilizator", "owner", "pc", "windows user", "unknown", "author", "autor", "microsoft office user")
         /** A single file this long is a book rather than a chapter. */
         const val WHOLE_BOOK_MS = 90 * 60_000L
         val recordingName = Regex("\\.(mp3|m4a|m4b|aac|ogg|oga|opus|flac|wav|aax?)$", RegexOption.IGNORE_CASE)

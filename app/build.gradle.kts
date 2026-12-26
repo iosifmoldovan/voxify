@@ -86,6 +86,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.mlkit.text)
+    implementation(libs.mlkit.scanner)
     implementation(libs.mlkit.ink)
     implementation(libs.mlkit.translate)
     implementation(libs.browser)

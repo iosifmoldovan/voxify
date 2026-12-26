@@ -1,5 +1,6 @@
 package ro.voxify.app.data
 
+import android.util.Log
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -15,7 +16,7 @@ class Translator {
     private val model by lazy { TranslateRemoteModel.Builder(TranslateLanguage.ROMANIAN).build() }
 
     suspend fun isReady() = runCatching { RemoteModelManager.getInstance().isModelDownloaded(model).result() }.getOrDefault(false)
-    suspend fun download() = runCatching { RemoteModelManager.getInstance().download(model, DownloadConditions.Builder().build()).result() }.isSuccess
+    suspend fun download() = runCatching { RemoteModelManager.getInstance().download(model, DownloadConditions.Builder().build()).result() }.onFailure { Log.w("Voxify", "The translation did not download", it) }.isSuccess
 
     suspend fun translate(text: String, from: Lang): String? = runCatching {
         val to = if (from == Lang.EN) Lang.RO else Lang.EN

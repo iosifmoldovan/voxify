@@ -62,9 +62,13 @@ private class HalfWindow(private val context: Context) {
     fun close() { if (bound) runCatching { context.unbindService(connection) } }
 }
 
+internal fun onOneLine(text: String) = text.replace(Regex("(?<=\\p{L})[-\u00AD]\\s*\\n\\s*(?=\\p{Ll})"), "").replace(Regex("\\s+"), " ").trim()
+
 /** What a word or a passage means: its translation here, its definition in a dictionary. */
 @Composable
-fun WordSheet(text: String, lang: Lang, onClose: () -> Unit) {
+fun WordSheet(chosen: String, lang: Lang, onClose: () -> Unit) {
+    // Lines of a printed page are not lines of the sentence, and a word cut at the end of one is still one word.
+    val text = remember(chosen) { onOneLine(chosen) }
     val context = LocalContext.current
     val app = context.app
     val message = LocalMessage.current
@@ -72,6 +76,8 @@ fun WordSheet(text: String, lang: Lang, onClose: () -> Unit) {
     DisposableEffect(window) { onDispose { window.close() } }
     var fetched by remember { mutableStateOf(0) }
     var fetching by remember { mutableStateOf(false) }
+    // Told here: a message at the bottom of the screen would be hidden behind this sheet.
+    var problem by remember { mutableStateOf<String?>(null) }
     val ready by produceState<Boolean?>(null, fetched) { value = app.translator.isReady() }
     val translated by produceState<String?>(null, ready, text) { if (ready == true) value = app.translator.translate(text, lang) ?: tr("Traducerea nu a reușit.", "The translation failed.") }
     val single = text.length < 40 && text.none { it.isWhitespace() }
@@ -88,8 +94,13 @@ fun WordSheet(text: String, lang: Lang, onClose: () -> Unit) {
                     Text(tr("Traducerea se face pe telefon, după o singură descărcare de aproximativ 30 MB.", "Translation happens on your phone, after a single download of about 30 MB."), color = quiet)
                     OutlinedButton({
                         fetching = true
-                        app.scope.launch { if (!app.translator.download()) message(tr("Descărcarea nu a reușit. Verifică internetul și încearcă din nou.", "The download failed. Check your internet connection and try again.")); fetching = false; fetched++ }
+                        problem = null
+                        app.scope.launch {
+                            if (!app.translator.download()) problem = tr("Descărcarea nu a reușit. Verifică internetul și spațiul liber, apoi încearcă din nou.", "The download failed. Check your internet connection and free space, then try again.")
+                            fetching = false; fetched++
+                        }
                     }) { Text(tr("Descarcă traducerea", "Download translation")) }
+                    problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
             if (single) Button({ if (!window.open(dictionary(text, lang))) message(tr("Nu am găsit un browser pe telefon.", "No browser was found on this phone.")) }) { Text(if (lang == Lang.EN) tr("Definiția în Wiktionary", "Definition in Wiktionary") else tr("Definiția în dexonline", "Definition in dexonline")) }

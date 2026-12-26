@@ -74,6 +74,14 @@ jobs:
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Build
         run: ./gradlew :app:assembleRelease --stacktrace
+      # Making the file smaller once took away what starts translation, scanned pages and handwriting.
+      - name: Check that the parts of ML Kit can start
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk)
+          tool="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          parts=$("$tool" manifest print "$apk" | grep -o 'com.google.firebase.components:[A-Za-z.]*Registrar' | cut -d: -f2 | sort -u)
+          [ -n "$parts" ]
+          for part in $parts; do "$tool" dex code --class "$part" --method '<init>()V' "$apk" > /dev/null && echo "$part starts" || { echo "::error::$part cannot start"; exit 1; }; done
       - name: Check the signature
         if: steps.key.outputs.ready == 'true'
         run: |

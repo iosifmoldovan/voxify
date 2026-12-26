@@ -38,4 +38,8 @@ class TextsTest {
             for (p in CloudProblem.entries.filter { it != CloudProblem.OFFLINE }) assertTrue(p.message, p.message.substringBefore(tr(" Citesc", " Using")).let { it.endsWith(".") && it.length < p.message.length })
         }
     }
+
+    @org.junit.Test fun `a passage chosen across printed lines is one line again`() {
+        org.junit.Assert.assertEquals("pentru publicarea acestei cărți! Toate drepturile rezervate.", ro.voxify.app.ui.onOneLine("pentru publicarea acestei\ncărți! Toate dreptu-\nrile rezervate."))
+    }
 }

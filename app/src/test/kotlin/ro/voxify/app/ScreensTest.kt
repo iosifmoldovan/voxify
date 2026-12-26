@@ -639,6 +639,99 @@ class ScreensTest {
     @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `store pictures, page, Romanian`() = storePage(english = false)
     @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `store pictures, page, English`() = storePage(english = true)
 
+    /** Frames for the promotional film: the app itself, at moments a phone would show. */
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `film`() {
+        org.junit.Assume.assumeTrue(System.getenv("STORE_PICTURES") == "true")
+        val id = importPdf("/creanga.pdf")
+        val tones = listOf(0xFF7A2E2A to 0xFFF6D9A8, 0xFF22406B to 0xFFE9DFC8, 0xFFE0AE45 to 0xFF2A2419, 0xFF8C4A2F to 0xFFF4DDBB, 0xFF2C5B66 to 0xFFEFE2C4, 0xFF5B3A1E to 0xFFF0C56A, 0xFFD9CDB4 to 0xFF3B3A33, 0xFF3E2A5C to 0xFFE8D7B0)
+        listOf("Călătoria pelerinului" to "John Bunyan", "Moara cu noroc" to "Ioan Slavici", "Confesiuni" to "Augustin", "Hagi-Tudose" to "Barbu Delavrancea", "Mara" to "Ioan Slavici", "Momente și schițe" to "I. L. Caragiale", "Poezii" to "Mihai Eminescu", "Ion" to "Liviu Rebreanu")
+            .forEachIndexed { i, (t, a) -> storeBook(t, a, listOf("$t. Era o zi frumoasă de vară."), "Capitolul", tones[i].first.toInt(), tones[i].second.toInt()) }
+        val at = run { app.settings.update { it.copy(pdfTurn = PageTurn.PAGES, pdfAsPages = true, language = AppLanguage.ROMANIAN) }; positionOf(app.library.open(id)!!.content, true, 23).also { p -> app.library.moveTo(id, p, Source.EYES) } }
+        start(dark = false)
+        picture("film-home")
+        val book = run { app.db.books().get(id)!! }
+        @Suppress("UNCHECKED_CAST") val live = app.player.javaClass.getDeclaredField("_now").apply { isAccessible = true }.get(app.player) as kotlinx.coroutines.flow.MutableStateFlow<ro.voxify.app.player.NowPlaying?>
+        // No voice speaks here, so the player is shown as if one did.
+        fun speaking(name: String, ms: Long) {
+            fun set() = compose.runOnUiThread { live.value = live.value?.copy(playing = true, preparing = false, error = null, natural = true, elapsedMs = ms, chapterMs = 1_260_000) }
+            repeat(14) { set(); compose.mainClock.advanceTimeBy(100); waitABit() }
+            set(); compose.mainClock.advanceTimeByFrame()
+            val made = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+            File("build/screens").apply { mkdirs() }.let { f -> File(f, "store-ro-$name.jpg").outputStream().use { o -> made.compress(Bitmap.CompressFormat.JPEG, 90, o) } }
+        }
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { first(hasText("Ascultă")).performClick() }
+        waitUntil("the player") { app.player.now.value != null }
+        val places = ArrayList<Position>()
+        val blocks = run { app.library.open(id)!!.content.chapters[at.chapter].blocks }
+        for (b in blocks.indices) if (b > at.block && blocks[b].text.length > 30) places += Position(at.chapter, b, 0)
+        println("FILM $at ${blocks.map { it.text.take(40) }} $places")
+        compose.runOnUiThread { app.player.goTo(places[0]) }
+        speaking("film-player-1", 64_000)
+        speaking("film-player-2", 67_000)
+        open { first(hasContentDescription("Mod mașină")).performClick() }
+        speaking("film-car", 67_000)
+        open { compose.runOnUiThread { back.onBackPressed() } }
+        speaking("film-player-3", 70_000)
+        open { first(hasText("Citește")).performClick() }
+        repeat(150) { waitABit() }
+        for (i in places.indices.take(3)) { compose.runOnUiThread { app.player.goTo(places[i]) }; speaking("film-read-$i", 64_000L + i * 6_000) }
+        compose.runOnUiThread { app.player.close() }
+        run { app.library.moveTo(id, places[0], Source.EYES) }
+        repeat(40) { waitABit() }
+        picture("film-page")
+        open { first(hasContentDescription("Scrie pe pagină")).performClick() }
+        repeat(40) { waitABit() }
+        val page = first(hasContentDescription("Pagina 24"))
+        open { first(hasContentDescription("Marker")).performClick() }
+        picture("film-write-0")
+        pen(page, 0.09f to 0.409f, 0.78f to 0.411f)
+        repeat(20) { waitABit() }
+        picture("film-write-1")
+        open { first(hasContentDescription("Stilou")).performClick() }
+        pen(page, 0.085f to 0.549f, 0.31f to 0.551f)
+        for (line in listOf(
+            arrayOf(0.2032f to 0.7788f, 0.2095f to 0.7768f, 0.2126f to 0.7749f, 0.2158f to 0.7709f, 0.2158f to 0.7670f, 0.2126f to 0.7650f, 0.2095f to 0.7650f, 0.2032f to 0.7670f, 0.2000f to 0.7709f, 0.2000f to 0.7768f, 0.2032f to 0.7808f, 0.2095f to 0.7828f, 0.2158f to 0.7828f, 0.2221f to 0.7808f, 0.2253f to 0.7788f, 0.2316f to 0.7729f),
+            arrayOf(0.2316f to 0.7729f, 0.2379f to 0.7670f, 0.2442f to 0.7650f, 0.2505f to 0.7650f, 0.2537f to 0.7670f, 0.2537f to 0.7808f, 0.2568f to 0.7828f, 0.2663f to 0.7828f, 0.2758f to 0.7788f, 0.2821f to 0.7729f),
+            arrayOf(0.2726f to 0.7670f, 0.2695f to 0.7650f, 0.2632f to 0.7650f, 0.2600f to 0.7670f, 0.2474f to 0.7808f, 0.2442f to 0.7828f, 0.2379f to 0.7828f, 0.2347f to 0.7808f),
+            arrayOf(0.3105f to 0.7709f, 0.3074f to 0.7670f, 0.3011f to 0.7650f, 0.2947f to 0.7650f, 0.2884f to 0.7670f, 0.2853f to 0.7689f, 0.2821f to 0.7729f, 0.2821f to 0.7768f, 0.2853f to 0.7808f, 0.2916f to 0.7828f, 0.2979f to 0.7828f, 0.3042f to 0.7808f, 0.3074f to 0.7768f, 0.3137f to 0.7650f, 0.3105f to 0.7749f, 0.3105f to 0.7808f, 0.3137f to 0.7828f, 0.3168f to 0.7828f, 0.3232f to 0.7808f, 0.3263f to 0.7788f, 0.3326f to 0.7729f),
+            arrayOf(0.3547f to 0.7689f, 0.3547f to 0.7670f, 0.3516f to 0.7650f, 0.3453f to 0.7650f, 0.3389f to 0.7670f, 0.3358f to 0.7689f, 0.3326f to 0.7729f, 0.3326f to 0.7768f, 0.3358f to 0.7808f, 0.3421f to 0.7828f, 0.3516f to 0.7828f, 0.3611f to 0.7788f, 0.3674f to 0.7729f),
+            arrayOf(0.3674f to 0.7729f, 0.3737f to 0.7670f, 0.3800f to 0.7591f),
+            arrayOf(0.3895f to 0.7413f, 0.3705f to 0.7768f, 0.3705f to 0.7808f, 0.3737f to 0.7828f, 0.3800f to 0.7828f, 0.3863f to 0.7808f, 0.3895f to 0.7788f, 0.3958f to 0.7729f),
+            arrayOf(0.3705f to 0.7571f, 0.3926f to 0.7571f),
+            arrayOf(0.4684f to 0.7689f, 0.4684f to 0.7670f, 0.4653f to 0.7650f, 0.4589f to 0.7650f, 0.4526f to 0.7670f, 0.4495f to 0.7689f, 0.4463f to 0.7729f, 0.4463f to 0.7768f, 0.4495f to 0.7808f, 0.4558f to 0.7828f, 0.4653f to 0.7828f, 0.4747f to 0.7788f, 0.4811f to 0.7729f),
+            arrayOf(0.5095f to 0.7709f, 0.5063f to 0.7670f, 0.5000f to 0.7650f, 0.4937f to 0.7650f, 0.4874f to 0.7670f, 0.4842f to 0.7689f, 0.4811f to 0.7729f, 0.4811f to 0.7768f, 0.4842f to 0.7808f, 0.4905f to 0.7828f, 0.4968f to 0.7828f, 0.5032f to 0.7808f, 0.5063f to 0.7768f, 0.5126f to 0.7650f, 0.5095f to 0.7749f, 0.5095f to 0.7808f, 0.5126f to 0.7828f, 0.5158f to 0.7828f, 0.5221f to 0.7808f, 0.5253f to 0.7788f, 0.5316f to 0.7729f),
+            arrayOf(0.5821f to 0.7729f, 0.5884f to 0.7670f, 0.5947f to 0.7650f, 0.5979f to 0.7670f, 0.5979f to 0.7689f, 0.5947f to 0.7768f, 0.5916f to 0.7828f),
+            arrayOf(0.5947f to 0.7768f, 0.5979f to 0.7729f, 0.6042f to 0.7670f, 0.6105f to 0.7650f, 0.6168f to 0.7650f, 0.6200f to 0.7670f, 0.6200f to 0.7689f, 0.6168f to 0.7768f, 0.6137f to 0.7828f),
+            arrayOf(0.6168f to 0.7768f, 0.6200f to 0.7729f, 0.6263f to 0.7670f, 0.6326f to 0.7650f, 0.6389f to 0.7650f, 0.6421f to 0.7670f, 0.6421f to 0.7709f, 0.6389f to 0.7768f, 0.6389f to 0.7808f, 0.6421f to 0.7828f, 0.6453f to 0.7828f, 0.6516f to 0.7808f, 0.6547f to 0.7788f, 0.6611f to 0.7729f),
+            arrayOf(0.6705f to 0.7551f, 0.6705f to 0.7571f, 0.6737f to 0.7571f, 0.6737f to 0.7551f, 0.6705f to 0.7551f),
+            arrayOf(0.6611f to 0.7729f, 0.6674f to 0.7650f, 0.6611f to 0.7768f, 0.6611f to 0.7808f, 0.6642f to 0.7828f, 0.6674f to 0.7828f, 0.6737f to 0.7808f, 0.6768f to 0.7788f, 0.6832f to 0.7729f),
+            arrayOf(0.6832f to 0.7729f, 0.6895f to 0.7670f, 0.6958f to 0.7650f, 0.6989f to 0.7670f, 0.6989f to 0.7689f, 0.6958f to 0.7768f, 0.6926f to 0.7828f),
+            arrayOf(0.6958f to 0.7768f, 0.6989f to 0.7729f, 0.7053f to 0.7670f, 0.7116f to 0.7650f, 0.7179f to 0.7650f, 0.7211f to 0.7670f, 0.7211f to 0.7709f, 0.7179f to 0.7768f, 0.7179f to 0.7808f, 0.7211f to 0.7828f, 0.7242f to 0.7828f, 0.7305f to 0.7808f, 0.7337f to 0.7788f, 0.7400f to 0.7729f),
+            arrayOf(0.7432f to 0.7788f, 0.7495f to 0.7768f, 0.7526f to 0.7749f, 0.7558f to 0.7709f, 0.7558f to 0.7670f, 0.7526f to 0.7650f, 0.7495f to 0.7650f, 0.7432f to 0.7670f, 0.7400f to 0.7709f, 0.7400f to 0.7768f, 0.7432f to 0.7808f, 0.7495f to 0.7828f, 0.7558f to 0.7828f, 0.7621f to 0.7808f, 0.7653f to 0.7788f, 0.7716f to 0.7729f),
+            arrayOf(0.7968f to 0.7413f, 0.7937f to 0.7433f, 0.7874f to 0.7670f),
+            arrayOf(0.7968f to 0.7433f, 0.7874f to 0.7670f),
+            arrayOf(0.7968f to 0.7413f, 0.8000f to 0.7433f, 0.7874f to 0.7670f),
+            arrayOf(0.7811f to 0.7788f, 0.7779f to 0.7808f, 0.7811f to 0.7828f, 0.7842f to 0.7808f, 0.7811f to 0.7788f))) pen(page, *line)
+        repeat(20) { waitABit() }
+        picture("film-write-2")
+        open { compose.runOnUiThread { back.onBackPressed() } }
+        repeat(3) { if (compose.onAllNodes(hasTestTag("tab-library")).fetchSemanticsNodes().isEmpty()) open { compose.runOnUiThread { back.onBackPressed() } } }
+        run {
+            val b = blocks[places[0].block].text
+            val s = b.indexOf("vesel")
+            app.library.addNote(Note(bookId = id, kind = NoteKind.NOTE, chapter = at.chapter, block = places[0].block, start = s, endBlock = places[0].block, end = b.length, quote = b.substring(s), text = "De povestit copiilor diseară.", color = 1, createdAt = System.currentTimeMillis()))
+            val c = blocks[places[2].block].text
+            app.library.addNote(Note(bookId = id, kind = NoteKind.HIGHLIGHT, chapter = at.chapter, block = places[2].block, start = 0, endBlock = places[2].block, end = 40, quote = c.take(40), color = 2, createdAt = System.currentTimeMillis()))
+        }
+        open { first(hasTestTag("tab-notes")).performClick() }
+        picture("film-notes")
+        open { first(hasTestTag("tab-library")).performClick() }
+        picture("film-library")
+        open { first(hasSetTextAction()).performTextInput("vesel") }
+        picture("film-search")
+    }
+
     // endregion
 
     @Test fun `the whole app changes to English`() {

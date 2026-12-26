@@ -147,7 +147,7 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val d = Settings()
         return Settings(
             naturalVoice = p[K.natural] ?: d.naturalVoice,
-            hasGoogleKey = !p[K.key].isNullOrEmpty(),
+            hasGoogleKey = System.getProperty("demo.key") != null || !p[K.key].isNullOrEmpty(),
             voice = p[K.voice] ?: d.voice,
             monthlyLimit = p[K.limit] ?: d.monthlyLimit,
             usedThisMonth = if (p[K.month] == month()) p[K.used] ?: 0 else 0,

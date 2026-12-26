@@ -639,6 +639,520 @@ class ScreensTest {
     @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `store pictures, page, Romanian`() = storePage(english = false)
     @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `store pictures, page, English`() = storePage(english = true)
 
+    /** Frames for the promotional film: the app itself, at moments a phone would show. */
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `film`() {
+        org.junit.Assume.assumeTrue(System.getenv("STORE_PICTURES") == "true")
+        val id = importPdf("/creanga.pdf")
+        val tones = listOf(0xFF7A2E2A to 0xFFF6D9A8, 0xFF22406B to 0xFFE9DFC8, 0xFFE0AE45 to 0xFF2A2419, 0xFF8C4A2F to 0xFFF4DDBB, 0xFF2C5B66 to 0xFFEFE2C4, 0xFF5B3A1E to 0xFFF0C56A, 0xFFD9CDB4 to 0xFF3B3A33, 0xFF3E2A5C to 0xFFE8D7B0)
+        listOf("Călătoria pelerinului" to "John Bunyan", "Moara cu noroc" to "Ioan Slavici", "Confesiuni" to "Augustin", "Hagi-Tudose" to "Barbu Delavrancea", "Mara" to "Ioan Slavici", "Momente și schițe" to "I. L. Caragiale", "Poezii" to "Mihai Eminescu", "Ion" to "Liviu Rebreanu")
+            .forEachIndexed { i, (t, a) -> storeBook(t, a, listOf("$t. Era o zi frumoasă de vară."), "Capitolul", tones[i].first.toInt(), tones[i].second.toInt()) }
+        val at = run { app.settings.update { it.copy(pdfTurn = PageTurn.PAGES, pdfAsPages = true, language = AppLanguage.ROMANIAN) }; positionOf(app.library.open(id)!!.content, true, 23).also { p -> app.library.moveTo(id, p, Source.EYES) } }
+        start(dark = false)
+        picture("film-home")
+        val book = run { app.db.books().get(id)!! }
+        @Suppress("UNCHECKED_CAST") val live = app.player.javaClass.getDeclaredField("_now").apply { isAccessible = true }.get(app.player) as kotlinx.coroutines.flow.MutableStateFlow<ro.voxify.app.player.NowPlaying?>
+        // No voice speaks here, so the player is shown as if one did.
+        fun speaking(name: String, ms: Long) {
+            fun set() = compose.runOnUiThread { live.value = live.value?.copy(playing = true, preparing = false, error = null, natural = true, elapsedMs = ms, chapterMs = 252_000) }
+            repeat(14) { set(); compose.mainClock.advanceTimeBy(100); waitABit() }
+            set(); compose.mainClock.advanceTimeByFrame()
+            val made = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+            File("build/screens").apply { mkdirs() }.let { f -> File(f, "store-ro-$name.jpg").outputStream().use { o -> made.compress(Bitmap.CompressFormat.JPEG, 90, o) } }
+        }
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { first(hasText("Ascultă")).performClick() }
+        waitUntil("the player") { app.player.now.value != null }
+        val places = ArrayList<Position>()
+        val blocks = run { app.library.open(id)!!.content.chapters[at.chapter].blocks }
+        for (b in blocks.indices) if (b > at.block && blocks[b].text.length > 30) places += Position(at.chapter, b, 0)
+        println("FILM $at ${blocks.map { it.text.take(40) }} $places")
+        compose.runOnUiThread { app.player.goTo(places[0]) }
+        speaking("film-player-1", 64_000)
+        speaking("film-player-2", 67_000)
+        open { first(hasContentDescription("Mod mașină")).performClick() }
+        speaking("film-car", 67_000)
+        open { compose.runOnUiThread { back.onBackPressed() } }
+        speaking("film-player-3", 70_000)
+        open { first(hasText("Citește")).performClick() }
+        repeat(150) { waitABit() }
+        for (i in places.indices.take(3)) { compose.runOnUiThread { app.player.goTo(places[i]) }; speaking("film-read-$i", 64_000L + i * 6_000) }
+        compose.runOnUiThread { app.player.close() }
+        run { app.library.moveTo(id, places[0], Source.EYES) }
+        repeat(40) { waitABit() }
+        picture("film-page")
+        open { first(hasContentDescription("Scrie pe pagină")).performClick() }
+        repeat(40) { waitABit() }
+        val page = first(hasContentDescription("Pagina 24"))
+        open { first(hasContentDescription("Marker")).performClick() }
+        picture("film-write-0")
+        pen(page, 0.09f to 0.409f, 0.78f to 0.411f)
+        repeat(20) { waitABit() }
+        picture("film-write-1")
+        open { first(hasContentDescription("Stilou")).performClick() }
+        pen(page, 0.024f to 0.506f, 0.12f to 0.508f, 0.23f to 0.506f, 0.345f to 0.507f)
+        for (line in listOf(
+            arrayOf(0.2032f to 0.7788f, 0.2095f to 0.7768f, 0.2126f to 0.7749f, 0.2158f to 0.7709f, 0.2158f to 0.7670f, 0.2126f to 0.7650f, 0.2095f to 0.7650f, 0.2032f to 0.7670f, 0.2000f to 0.7709f, 0.2000f to 0.7768f, 0.2032f to 0.7808f, 0.2095f to 0.7828f, 0.2158f to 0.7828f, 0.2221f to 0.7808f, 0.2253f to 0.7788f, 0.2316f to 0.7729f),
+            arrayOf(0.2316f to 0.7729f, 0.2379f to 0.7670f, 0.2442f to 0.7650f, 0.2505f to 0.7650f, 0.2537f to 0.7670f, 0.2537f to 0.7808f, 0.2568f to 0.7828f, 0.2663f to 0.7828f, 0.2758f to 0.7788f, 0.2821f to 0.7729f),
+            arrayOf(0.2726f to 0.7670f, 0.2695f to 0.7650f, 0.2632f to 0.7650f, 0.2600f to 0.7670f, 0.2474f to 0.7808f, 0.2442f to 0.7828f, 0.2379f to 0.7828f, 0.2347f to 0.7808f),
+            arrayOf(0.3105f to 0.7709f, 0.3074f to 0.7670f, 0.3011f to 0.7650f, 0.2947f to 0.7650f, 0.2884f to 0.7670f, 0.2853f to 0.7689f, 0.2821f to 0.7729f, 0.2821f to 0.7768f, 0.2853f to 0.7808f, 0.2916f to 0.7828f, 0.2979f to 0.7828f, 0.3042f to 0.7808f, 0.3074f to 0.7768f, 0.3137f to 0.7650f, 0.3105f to 0.7749f, 0.3105f to 0.7808f, 0.3137f to 0.7828f, 0.3168f to 0.7828f, 0.3232f to 0.7808f, 0.3263f to 0.7788f, 0.3326f to 0.7729f),
+            arrayOf(0.3547f to 0.7689f, 0.3547f to 0.7670f, 0.3516f to 0.7650f, 0.3453f to 0.7650f, 0.3389f to 0.7670f, 0.3358f to 0.7689f, 0.3326f to 0.7729f, 0.3326f to 0.7768f, 0.3358f to 0.7808f, 0.3421f to 0.7828f, 0.3516f to 0.7828f, 0.3611f to 0.7788f, 0.3674f to 0.7729f),
+            arrayOf(0.3674f to 0.7729f, 0.3737f to 0.7670f, 0.3800f to 0.7591f),
+            arrayOf(0.3895f to 0.7413f, 0.3705f to 0.7768f, 0.3705f to 0.7808f, 0.3737f to 0.7828f, 0.3800f to 0.7828f, 0.3863f to 0.7808f, 0.3895f to 0.7788f, 0.3958f to 0.7729f),
+            arrayOf(0.3705f to 0.7571f, 0.3926f to 0.7571f),
+            arrayOf(0.4684f to 0.7689f, 0.4684f to 0.7670f, 0.4653f to 0.7650f, 0.4589f to 0.7650f, 0.4526f to 0.7670f, 0.4495f to 0.7689f, 0.4463f to 0.7729f, 0.4463f to 0.7768f, 0.4495f to 0.7808f, 0.4558f to 0.7828f, 0.4653f to 0.7828f, 0.4747f to 0.7788f, 0.4811f to 0.7729f),
+            arrayOf(0.5095f to 0.7709f, 0.5063f to 0.7670f, 0.5000f to 0.7650f, 0.4937f to 0.7650f, 0.4874f to 0.7670f, 0.4842f to 0.7689f, 0.4811f to 0.7729f, 0.4811f to 0.7768f, 0.4842f to 0.7808f, 0.4905f to 0.7828f, 0.4968f to 0.7828f, 0.5032f to 0.7808f, 0.5063f to 0.7768f, 0.5126f to 0.7650f, 0.5095f to 0.7749f, 0.5095f to 0.7808f, 0.5126f to 0.7828f, 0.5158f to 0.7828f, 0.5221f to 0.7808f, 0.5253f to 0.7788f, 0.5316f to 0.7729f),
+            arrayOf(0.5821f to 0.7729f, 0.5884f to 0.7670f, 0.5947f to 0.7650f, 0.5979f to 0.7670f, 0.5979f to 0.7689f, 0.5947f to 0.7768f, 0.5916f to 0.7828f),
+            arrayOf(0.5947f to 0.7768f, 0.5979f to 0.7729f, 0.6042f to 0.7670f, 0.6105f to 0.7650f, 0.6168f to 0.7650f, 0.6200f to 0.7670f, 0.6200f to 0.7689f, 0.6168f to 0.7768f, 0.6137f to 0.7828f),
+            arrayOf(0.6168f to 0.7768f, 0.6200f to 0.7729f, 0.6263f to 0.7670f, 0.6326f to 0.7650f, 0.6389f to 0.7650f, 0.6421f to 0.7670f, 0.6421f to 0.7709f, 0.6389f to 0.7768f, 0.6389f to 0.7808f, 0.6421f to 0.7828f, 0.6453f to 0.7828f, 0.6516f to 0.7808f, 0.6547f to 0.7788f, 0.6611f to 0.7729f),
+            arrayOf(0.6705f to 0.7551f, 0.6705f to 0.7571f, 0.6737f to 0.7571f, 0.6737f to 0.7551f, 0.6705f to 0.7551f),
+            arrayOf(0.6611f to 0.7729f, 0.6674f to 0.7650f, 0.6611f to 0.7768f, 0.6611f to 0.7808f, 0.6642f to 0.7828f, 0.6674f to 0.7828f, 0.6737f to 0.7808f, 0.6768f to 0.7788f, 0.6832f to 0.7729f),
+            arrayOf(0.6832f to 0.7729f, 0.6895f to 0.7670f, 0.6958f to 0.7650f, 0.6989f to 0.7670f, 0.6989f to 0.7689f, 0.6958f to 0.7768f, 0.6926f to 0.7828f),
+            arrayOf(0.6958f to 0.7768f, 0.6989f to 0.7729f, 0.7053f to 0.7670f, 0.7116f to 0.7650f, 0.7179f to 0.7650f, 0.7211f to 0.7670f, 0.7211f to 0.7709f, 0.7179f to 0.7768f, 0.7179f to 0.7808f, 0.7211f to 0.7828f, 0.7242f to 0.7828f, 0.7305f to 0.7808f, 0.7337f to 0.7788f, 0.7400f to 0.7729f),
+            arrayOf(0.7432f to 0.7788f, 0.7495f to 0.7768f, 0.7526f to 0.7749f, 0.7558f to 0.7709f, 0.7558f to 0.7670f, 0.7526f to 0.7650f, 0.7495f to 0.7650f, 0.7432f to 0.7670f, 0.7400f to 0.7709f, 0.7400f to 0.7768f, 0.7432f to 0.7808f, 0.7495f to 0.7828f, 0.7558f to 0.7828f, 0.7621f to 0.7808f, 0.7653f to 0.7788f, 0.7716f to 0.7729f),
+            arrayOf(0.7968f to 0.7413f, 0.7937f to 0.7433f, 0.7874f to 0.7670f),
+            arrayOf(0.7968f to 0.7433f, 0.7874f to 0.7670f),
+            arrayOf(0.7968f to 0.7413f, 0.8000f to 0.7433f, 0.7874f to 0.7670f),
+            arrayOf(0.7811f to 0.7788f, 0.7779f to 0.7808f, 0.7811f to 0.7828f, 0.7842f to 0.7808f, 0.7811f to 0.7788f))) pen(page, *line)
+        repeat(20) { waitABit() }
+        picture("film-write-2")
+        open { compose.runOnUiThread { back.onBackPressed() } }
+        repeat(3) { if (compose.onAllNodes(hasTestTag("tab-library")).fetchSemanticsNodes().isEmpty()) open { compose.runOnUiThread { back.onBackPressed() } } }
+        run {
+            val b = blocks[places[0].block].text
+            val s = b.indexOf("vesel")
+            app.library.addNote(Note(bookId = id, kind = NoteKind.NOTE, chapter = at.chapter, block = places[0].block, start = s, endBlock = places[0].block, end = b.length, quote = b.substring(s), text = "De povestit copiilor diseară.", color = 1, createdAt = System.currentTimeMillis()))
+            val c = blocks[places[2].block].text
+            app.library.addNote(Note(bookId = id, kind = NoteKind.HIGHLIGHT, chapter = at.chapter, block = places[2].block, start = 0, endBlock = places[2].block, end = c.indexOf(",") , quote = c.substringBefore(","), color = 2, createdAt = System.currentTimeMillis()))
+        }
+        open { first(hasTestTag("tab-notes")).performClick() }
+        picture("film-notes")
+        open { first(hasTestTag("tab-library")).performClick() }
+        picture("film-library")
+        open { first(hasSetTextAction()).performTextInput("vesel") }
+        picture("film-search")
+    }
+
+    // endregion
+
+    // region Frames for the long film
+
+    private fun pdfShelf(): String {
+        val id = importPdf("/creanga.pdf")
+        val tones = listOf(0xFF7A2E2A to 0xFFF6D9A8, 0xFF22406B to 0xFFE9DFC8, 0xFFE0AE45 to 0xFF2A2419, 0xFF8C4A2F to 0xFFF4DDBB, 0xFF2C5B66 to 0xFFEFE2C4, 0xFF5B3A1E to 0xFFF0C56A, 0xFFD9CDB4 to 0xFF3B3A33, 0xFF3E2A5C to 0xFFE8D7B0)
+        listOf("Călătoria pelerinului" to "John Bunyan", "Moara cu noroc" to "Ioan Slavici", "Confesiuni" to "Augustin", "Hagi-Tudose" to "Barbu Delavrancea", "Mara" to "Ioan Slavici", "Momente și schițe" to "I. L. Caragiale", "Poezii" to "Mihai Eminescu", "Ion" to "Liviu Rebreanu")
+            .forEachIndexed { i, (t, a) -> storeBook(t, a, listOf("$t. Era o zi frumoasă de vară."), "Capitolul", tones[i].first.toInt(), tones[i].second.toInt()) }
+        run {
+            app.settings.update { it.copy(pdfTurn = PageTurn.PAGES, pdfAsPages = true, language = AppLanguage.ROMANIAN) }
+            app.library.moveTo(id, positionOf(app.library.open(id)!!.content, true, 23), Source.EYES)
+            app.library.setGoal(id, LocalDate.now().plusDays(9), null)
+            app.library.setGoal(ids.getValue("Moara cu noroc"), null, 20)
+            val today = LocalDate.now().toEpochDay()
+            listOf(9_000L to 6_000L, 4_000L to 12_000L, 8_000L to 9_000L, 0L to 16_000L, 15_000L to 0L, 6_000L to 14_000L).forEachIndexed { i, (r, h) -> app.db.days().add(today - i, id, r, h) }
+        }
+        return id
+    }
+    private fun films() = org.junit.Assume.assumeTrue(System.getenv("STORE_PICTURES") == "true")
+    private fun text2(id: String) = run { app.library.open(id)!!.content }.let { c -> c.chapters.indices.first { "II" in c.chapters[it].title }.let { n -> n to c.chapters[n].blocks } }
+
+    @Suppress("UNCHECKED_CAST") private fun live(name: String, ms: Long = 64_000) {
+        val state = app.player.javaClass.getDeclaredField("_now").apply { isAccessible = true }.get(app.player) as kotlinx.coroutines.flow.MutableStateFlow<ro.voxify.app.player.NowPlaying?>
+        fun set() = compose.runOnUiThread { state.value = state.value?.copy(playing = true, preparing = false, error = null, natural = true, elapsedMs = ms, chapterMs = 252_000) }
+        repeat(14) { set(); compose.mainClock.advanceTimeBy(100); waitABit() }
+        set(); compose.mainClock.advanceTimeByFrame()
+        val made = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
+        File("build/screens").apply { mkdirs() }.let { f -> File(f, "store-ro-$name.jpg").outputStream().use { o -> made.compress(Bitmap.CompressFormat.JPEG, 90, o) } }
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `demo, listening`() {
+        films()
+        pdfShelf()
+        start(dark = false)
+        open { first(hasTestTag("tab-library")).performClick() }
+        picture("demo-library")
+        open { first(hasText("Autor")).performClick() }
+        picture("demo-authors")
+        open { compose.runOnUiThread { back.onBackPressed() } }
+        open { first(hasTestTag("tab-plan")).performClick() }
+        picture("demo-plan")
+        open { first(hasTestTag("tab-home")).performClick() }
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        picture("demo-book")
+        open { first(hasText("Ascultă")).performClick() }
+        waitUntil("the player") { app.player.now.value != null }
+        for ((label, name) in listOf("Viteza 1×" to "speed", "Somn" to "sleep", "Capitole" to "chapters")) {
+            live("demo-player")
+            open { first(hasContentDescription(label)).performClick() }
+            live("demo-$name")
+            open { compose.runOnUiThread { back.onBackPressed() } }
+            repeat(10) { waitABit() }
+        }
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `demo, voices`() {
+        films()
+        val id = pdfShelf()
+        System.setProperty("demo.key", "1"); run { app.settings.update { it.copy(naturalVoice = true) } }
+        start(dark = false)
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { first(hasText("Compară vocile")).performScrollTo().performClick() }
+        picture("demo-voices")
+        assertTrue(id.isNotEmpty())
+        System.clearProperty("demo.key")
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `demo, text and its meaning`() {
+        films()
+        val id = pdfShelf()
+        val (n, blocks) = text2(id)
+        val at = blocks.indexOfFirst { "vesel" in it.text }
+        run { app.settings.update { it.copy(pdfAsPages = false) }; app.library.moveTo(id, Position(n, 0), Source.EYES) }
+        start(dark = false)
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { text("Citește").performClick() }
+        repeat(30) { waitABit() }
+        picture("demo-text")
+        open { first(hasContentDescription("Aspectul textului")).performClick() }
+        picture("demo-look")
+        open { compose.runOnUiThread { back.onBackPressed() } }
+        for ((paper, name) in listOf(Paper.SEPIA to "sepia", Paper.NIGHT to "night", Paper.WHITE to "white")) { run { app.settings.update { it.copy(paper = paper) } }; picture("demo-$name") }
+        val line = first(hasText(blocks[at].text.take(20), substring = true))
+        line.performTouchInput { longClick(Offset(300f, 40f)) }
+        picture("demo-selected")
+        val words = blocks[at].text
+        app.translator.instead = { "@@" }
+        open { first(hasContentDescription("Definiție și traducere")).performClick() }
+        assertTrue(words.isNotEmpty())
+        picture("demo-meaning")
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `demo, notes and export`() {
+        films()
+        val id = pdfShelf()
+        val (n, blocks) = text2(id)
+        val at = blocks.indexOfFirst { "vesel" in it.text }
+        File(app.filesDir, "voice-notes").mkdirs()
+        app.library.voice.file("a.wav").writeBytes(VoiceNotes.header(0))
+        run {
+            fun note(b: Int, part: String, kind: NoteKind, words: String, color: Int, audio: String? = null) = blocks[b].text.let { t -> Note(bookId = id, kind = kind, chapter = n, block = b, start = t.indexOf(part), endBlock = b, end = t.indexOf(part) + part.length, quote = part, text = words, color = color, createdAt = System.currentTimeMillis(), audio = audio) }
+            app.db.notes().insert(note(at + 1, "călare pe un cal de cei mai strașnici", NoteKind.HIGHLIGHT, "", 0))
+            app.db.notes().insert(note(at, "vesel ca vremea cea bună și copilăros ca vântul", NoteKind.NOTE, "De povestit copiilor diseară.", 1))
+            app.db.notes().insert(note(at + 2, "Așa eram eu la vârsta cea fericită", NoteKind.NOTE, "Exact așa eram și eu la bunici. De scris amintirea asta.", 0, "a.wav"))
+        }
+        start(dark = false)
+        open { first(hasTestTag("tab-notes")).performClick() }
+        picture("demo-notes")
+        open { first(hasText("Amintiri din copilărie") and hasClickAction()).performClick() }
+        open { first(hasContentDescription("Exportă notițele afișate")).performClick() }
+        picture("demo-export")
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `demo, questions`() {
+        films()
+        val id = pdfShelf()
+        val content = run { app.library.open(id)!!.content }
+        val (n, blocks) = text2(id)
+        val b = blocks.indexOfFirst { "vesel" in it.text }
+        fun ro.voxify.core.BookQuestion.at(block: Int) = places.indexOf(Position(n, block)) + 1
+        val sum = ro.voxify.core.BookQuestion.summary(content, n)
+        val ask = ro.voxify.core.BookQuestion.ask(content, Position(n, b), "Ce înseamnă bățul pentru copil?")
+        MockWebServer().use { server ->
+            fun answer(words: String) = server.enqueue(MockResponse.Builder().addHeader("Content-Type", "text/event-stream").body("data: " + kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("content_block_delta")); put("delta", kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("text_delta")); put("text", kotlinx.serialization.json.JsonPrimitive(words)) }) } + "\n\ndata: {\"type\":\"message_stop\"}\n\n").build())
+            answer("Povestitorul își amintește copilăria ca pe o vreme fără griji. Era vesel și neastâmpărat, „copilăros ca vântul” [${sum.at(b + 0)}]. În joacă, un simplu băț devenea un cal strașnic [${sum.at(b + 1)}]. Crede că toți copiii, de când lumea, au fost la fel [${sum.at(b + 2)}].\n\nIdeile principale:\n- copilăria este vârsta fericirii [${sum.at(b + 2)}]\n- imaginația schimbă lumea din jur [${sum.at(b + 1)}]\n- bucuria vine din lucruri mici [${sum.at(b + 0)}]")
+            answer("Pentru el, bățul este un cal adevărat, „de cei mai strașnici” [${ask.at(b + 1)}]. Joaca nu are nevoie de jucării, ci de imaginație.")
+            server.start()
+            val store = freshSettings()
+            run { store.setSecret(Assistant.CLAUDE, "test"); store.update { it.copy(ai = AiService.CLAUDE_KEY, aiModel = "claude-sonnet-5-6") } }
+            app.otherAssistant = Assistant(store, app.chatGpt, claude = server.url("/v1").toString())
+            start(dark = false)
+            open { first(hasText("Citește")).performClick() }
+            repeat(150) { waitABit() }
+            open { first(hasContentDescription("Întreabă despre carte") or hasContentDescription("Mai multe")).performClick() }
+            picture("demo-ask")
+            open { text("Rezumă capitolul").performClick() }
+            open { first(hasText("Povestitorul își amintește", substring = true)).assertExists() }
+            picture("demo-summary")
+            println("ASKED " + server.takeRequest().body!!.utf8().take(1500))
+            open { first(hasSetTextAction()).performTextInput("Ce înseamnă bățul pentru copil?") }
+            picture("demo-typed")
+            open { first(hasContentDescription("Întreabă") and hasClickAction()).performClick() }
+            open { first(hasText("Pentru el, bățul", substring = true)).assertExists() }
+            picture("demo-answer")
+            println("ASKED2 " + server.takeRequest().body!!.utf8().let { b -> Regex("\\[(\\d+)] Copilul").findAll(b).map { it.value }.toList().take(5) })
+        }
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `demo, a verse`() {
+        films()
+        val chapters = Bible.names.flatMapIndexed { b, name -> List(Bible.chapters[b]) { c -> Chapter("$name ${c + 1}", (1..20).map { v -> Block(BlockKind.PARAGRAPH, if (b == 0 && c == 0 && v == 1) "1 Întru început a făcut Dumnezeu cerul și pământul." else "$v …", verse = v) }) } }
+        val content = BookContent("Biblia", "", Lang.RO, chapters, bible = Bible.chapters.scan(0) { a, n -> a + n }.dropLast(1))
+        app.library.dir("biblie").mkdirs()
+        File(app.library.dir("biblie"), "content.json").writeText(Json.encodeToString(BookContent.serializer(), content))
+        File(app.library.dir("biblie"), "bible.txt").writeText("")
+        run { app.db.books().insert(Book(id = "biblie", title = "Biblia", author = "", lang = Lang.RO, format = BookFormat.PDF, fingerprint = "b", hasCover = false, hasText = true, totalChars = 100_000, addedAt = 1)) }
+        val file = File(context.cacheDir, "Studiu despre creație.txt").apply { writeText("Geneza 1:1 deschide toată Scriptura cu o singură propoziție. Înainte de orice explicație, textul ne spune cine a început totul.\n\nAceeași idee apare și în Psalmul 33:6, unde cuvântul rostit este cel care dă ființă cerurilor.\n\nEvanghelia o reia în Ioan 1:3, iar scrisoarea către evrei, în Evrei 11:3. Citite împreună, aceste locuri arată cât de des se întoarce Scriptura la începutul ei.\n\n" + "Pentru fiecare trimitere, oprește-te și citește versetul în contextul lui. ".repeat(8)) }
+        app.library.importAll(listOf(Uri.fromFile(file)))
+        run { app.library.importResults.first() }
+        waitUntil("the Bible to be known") { app.library.bibleId.value == "biblie" }
+        run { app.settings.update { it.copy(language = AppLanguage.ROMANIAN) } }
+        start(dark = false)
+        open { first(hasText("Studiu despre creație")).performClick() }
+        open { text("Citește").performClick() }
+        val line = first(hasText("Geneza 1:1 deschide", substring = true))
+        repeat(5) { waitABit() }
+        picture("demo-study")
+        line.performTouchInput { click(Offset(100f, 45f)) }
+        open { first(hasText("Întru început", substring = true)).assertExists() }
+        picture("demo-verse")
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w360dp-h720dp-xxhdpi") fun `demo, a notebook`() {
+        films()
+        pdfShelf()
+        start(dark = false)
+        open { first(hasTestTag("tab-notes")).performClick() }
+        open { text("Caiete").performClick() }
+        open { text("Foaie nouă").performClick() }
+        val sheet = first(hasTestTag("sheet"))
+        repeat(10) { waitABit() }
+        picture("demo-sheet-0")
+        for (line in listOf(
+            arrayOf(0.1226f to 0.0722f, 0.1161f to 0.0745f, 0.1128f to 0.0791f, 0.1095f to 0.0884f, 0.1062f to 0.1023f, 0.1030f to 0.1093f, 0.0997f to 0.1139f, 0.0931f to 0.1185f, 0.0866f to 0.1209f, 0.0800f to 0.1209f, 0.0767f to 0.1185f, 0.0767f to 0.1139f, 0.0800f to 0.1116f, 0.0866f to 0.1116f, 0.0931f to 0.1139f, 0.0997f to 0.1185f, 0.1095f to 0.1209f, 0.1193f to 0.1209f, 0.1292f to 0.1185f, 0.1357f to 0.1139f, 0.1423f to 0.1046f, 0.1456f to 0.0930f, 0.1456f to 0.0838f, 0.1423f to 0.0768f, 0.1390f to 0.0745f, 0.1325f to 0.0722f, 0.1226f to 0.0722f, 0.1161f to 0.0768f, 0.1161f to 0.0815f, 0.1193f to 0.0884f, 0.1259f to 0.0954f, 0.1325f to 0.1000f, 0.1423f to 0.1046f, 0.1489f to 0.1070f),
+            arrayOf(0.1587f to 0.1162f, 0.1652f to 0.1139f, 0.1685f to 0.1116f, 0.1718f to 0.1070f, 0.1718f to 0.1023f, 0.1685f to 0.1000f, 0.1652f to 0.1000f, 0.1587f to 0.1023f, 0.1554f to 0.1070f, 0.1554f to 0.1139f, 0.1587f to 0.1185f, 0.1652f to 0.1209f, 0.1718f to 0.1209f, 0.1784f to 0.1185f, 0.1816f to 0.1162f, 0.1882f to 0.1093f),
+            arrayOf(0.2407f to 0.1093f, 0.2472f to 0.1023f, 0.2505f to 0.0977f, 0.2472f to 0.1070f, 0.2275f to 0.1487f),
+            arrayOf(0.2472f to 0.1070f, 0.2505f to 0.1023f, 0.2570f to 0.1000f, 0.2636f to 0.1000f, 0.2702f to 0.1023f, 0.2734f to 0.1070f, 0.2734f to 0.1116f, 0.2702f to 0.1162f, 0.2669f to 0.1185f, 0.2603f to 0.1209f),
+            arrayOf(0.2472f to 0.1185f, 0.2538f to 0.1209f, 0.2636f to 0.1209f, 0.2734f to 0.1185f, 0.2800f to 0.1162f, 0.2898f to 0.1093f),
+            arrayOf(0.3095f to 0.1000f, 0.3030f to 0.1000f, 0.2964f to 0.1023f, 0.2931f to 0.1046f, 0.2898f to 0.1093f, 0.2898f to 0.1139f, 0.2931f to 0.1185f, 0.2997f to 0.1209f, 0.3062f to 0.1209f, 0.3128f to 0.1185f, 0.3161f to 0.1162f, 0.3193f to 0.1116f, 0.3193f to 0.1070f, 0.3161f to 0.1023f, 0.3095f to 0.1000f, 0.3062f to 0.1023f, 0.3062f to 0.1070f, 0.3095f to 0.1116f, 0.3161f to 0.1139f, 0.3259f to 0.1139f, 0.3325f to 0.1116f, 0.3357f to 0.1093f),
+            arrayOf(0.3357f to 0.1093f, 0.3423f to 0.1000f, 0.3390f to 0.1116f, 0.3390f to 0.1185f, 0.3423f to 0.1209f, 0.3456f to 0.1209f, 0.3554f to 0.1185f, 0.3620f to 0.1139f, 0.3652f to 0.1070f, 0.3652f to 0.1000f),
+            arrayOf(0.3652f to 0.1000f, 0.3685f to 0.1093f, 0.3718f to 0.1116f, 0.3784f to 0.1116f, 0.3849f to 0.1093f),
+            arrayOf(0.3882f to 0.1162f, 0.3948f to 0.1139f, 0.3980f to 0.1116f, 0.4013f to 0.1070f, 0.4013f to 0.1023f, 0.3980f to 0.1000f, 0.3948f to 0.1000f, 0.3882f to 0.1023f, 0.3849f to 0.1070f, 0.3849f to 0.1139f, 0.3882f to 0.1185f, 0.3948f to 0.1209f, 0.4013f to 0.1209f, 0.4079f to 0.1185f, 0.4111f to 0.1162f, 0.4177f to 0.1093f),
+            arrayOf(0.4177f to 0.1093f, 0.4243f to 0.1023f, 0.4275f to 0.0977f, 0.4275f to 0.1023f, 0.4341f to 0.1093f, 0.4374f to 0.1139f, 0.4374f to 0.1185f, 0.4308f to 0.1209f),
+            arrayOf(0.4177f to 0.1185f, 0.4243f to 0.1209f, 0.4374f to 0.1209f, 0.4439f to 0.1185f, 0.4472f to 0.1162f, 0.4538f to 0.1093f),
+            arrayOf(0.4538f to 0.1093f, 0.4603f to 0.1023f, 0.4669f to 0.0930f),
+            arrayOf(0.4767f to 0.0722f, 0.4570f to 0.1139f, 0.4570f to 0.1185f, 0.4603f to 0.1209f, 0.4669f to 0.1209f, 0.4734f to 0.1185f, 0.4767f to 0.1162f, 0.4833f to 0.1093f),
+            arrayOf(0.4570f to 0.0907f, 0.4800f to 0.0907f),
+            arrayOf(0.4931f to 0.0884f, 0.4931f to 0.0907f, 0.4964f to 0.0907f, 0.4964f to 0.0884f, 0.4931f to 0.0884f),
+            arrayOf(0.4833f to 0.1093f, 0.4898f to 0.1000f, 0.4833f to 0.1139f, 0.4833f to 0.1185f, 0.4866f to 0.1209f, 0.4898f to 0.1209f, 0.4964f to 0.1185f, 0.4997f to 0.1162f, 0.5062f to 0.1093f),
+            arrayOf(0.5062f to 0.1093f, 0.5128f to 0.1023f, 0.5193f to 0.0930f),
+            arrayOf(0.5292f to 0.0722f, 0.5095f to 0.1139f, 0.5095f to 0.1185f, 0.5128f to 0.1209f, 0.5193f to 0.1209f, 0.5259f to 0.1185f, 0.5292f to 0.1162f, 0.5357f to 0.1093f),
+            arrayOf(0.5095f to 0.0907f, 0.5325f to 0.0907f),
+            arrayOf(0.6111f to 0.1046f, 0.6111f to 0.1023f, 0.6079f to 0.1000f, 0.6013f to 0.1000f, 0.5948f to 0.1023f, 0.5915f to 0.1046f, 0.5882f to 0.1093f, 0.5882f to 0.1139f, 0.5915f to 0.1185f, 0.5980f to 0.1209f, 0.6079f to 0.1209f, 0.6177f to 0.1162f, 0.6243f to 0.1093f),
+            arrayOf(0.6439f to 0.1000f, 0.6374f to 0.1000f, 0.6308f to 0.1023f, 0.6275f to 0.1046f, 0.6243f to 0.1093f, 0.6243f to 0.1139f, 0.6275f to 0.1185f, 0.6341f to 0.1209f, 0.6407f to 0.1209f, 0.6472f to 0.1185f, 0.6505f to 0.1162f, 0.6538f to 0.1116f, 0.6538f to 0.1070f, 0.6505f to 0.1023f, 0.6439f to 0.1000f, 0.6407f to 0.1023f, 0.6407f to 0.1070f, 0.6439f to 0.1116f, 0.6505f to 0.1139f, 0.6603f to 0.1139f, 0.6669f to 0.1116f, 0.6702f to 0.1093f),
+            arrayOf(0.6702f to 0.1093f, 0.6767f to 0.1023f, 0.6800f to 0.0977f, 0.6767f to 0.1070f, 0.6570f to 0.1487f),
+            arrayOf(0.6767f to 0.1070f, 0.6800f to 0.1023f, 0.6866f to 0.1000f, 0.6931f to 0.1000f, 0.6997f to 0.1023f, 0.7030f to 0.1070f, 0.7030f to 0.1116f, 0.6997f to 0.1162f, 0.6964f to 0.1185f, 0.6898f to 0.1209f),
+            arrayOf(0.6767f to 0.1185f, 0.6833f to 0.1209f, 0.6931f to 0.1209f, 0.7030f to 0.1185f, 0.7095f to 0.1162f, 0.7193f to 0.1093f),
+            arrayOf(0.7292f to 0.0884f, 0.7292f to 0.0907f, 0.7325f to 0.0907f, 0.7325f to 0.0884f, 0.7292f to 0.0884f),
+            arrayOf(0.7193f to 0.1093f, 0.7259f to 0.1000f, 0.7193f to 0.1139f, 0.7193f to 0.1185f, 0.7226f to 0.1209f, 0.7259f to 0.1209f, 0.7325f to 0.1185f, 0.7357f to 0.1162f, 0.7423f to 0.1093f),
+            arrayOf(0.7521f to 0.0884f, 0.7521f to 0.0907f, 0.7554f to 0.0907f, 0.7554f to 0.0884f, 0.7521f to 0.0884f),
+            arrayOf(0.7423f to 0.1093f, 0.7489f to 0.1000f, 0.7423f to 0.1139f, 0.7423f to 0.1185f, 0.7456f to 0.1209f, 0.7489f to 0.1209f, 0.7554f to 0.1185f, 0.7587f to 0.1162f, 0.7652f to 0.1093f),
+            arrayOf(0.7652f to 0.1093f, 0.7718f to 0.1023f, 0.7816f to 0.0907f, 0.7849f to 0.0861f, 0.7882f to 0.0791f, 0.7882f to 0.0745f, 0.7849f to 0.0722f, 0.7784f to 0.0745f, 0.7751f to 0.0791f, 0.7718f to 0.0884f, 0.7685f to 0.1046f, 0.7685f to 0.1185f, 0.7718f to 0.1209f, 0.7751f to 0.1209f, 0.7816f to 0.1185f, 0.7849f to 0.1162f, 0.7915f to 0.1093f),
+            arrayOf(0.8111f to 0.1000f, 0.8046f to 0.1000f, 0.7980f to 0.1023f, 0.7948f to 0.1046f, 0.7915f to 0.1093f, 0.7915f to 0.1139f, 0.7948f to 0.1185f, 0.8013f to 0.1209f, 0.8079f to 0.1209f, 0.8144f to 0.1185f, 0.8177f to 0.1162f, 0.8210f to 0.1116f, 0.8210f to 0.1070f, 0.8177f to 0.1023f, 0.8111f to 0.1000f, 0.8079f to 0.1023f, 0.8079f to 0.1070f, 0.8111f to 0.1116f, 0.8177f to 0.1139f, 0.8275f to 0.1139f, 0.8341f to 0.1116f, 0.8374f to 0.1093f),
+            arrayOf(0.8374f to 0.1093f, 0.8439f to 0.1023f, 0.8472f to 0.0977f, 0.8472f to 0.1023f, 0.8570f to 0.1023f, 0.8603f to 0.1046f, 0.8603f to 0.1093f, 0.8570f to 0.1162f, 0.8570f to 0.1185f, 0.8603f to 0.1209f, 0.8636f to 0.1209f, 0.8702f to 0.1185f, 0.8734f to 0.1162f, 0.8800f to 0.1093f),
+            arrayOf(0.1308f to 0.1955f, 0.1179f to 0.2263f),
+            arrayOf(0.1359f to 0.1882f, 0.1205f to 0.2263f),
+            arrayOf(0.1359f to 0.1882f, 0.1282f to 0.1937f, 0.1205f to 0.1973f, 0.1154f to 0.1991f),
+            arrayOf(0.1333f to 0.1937f, 0.1231f to 0.1973f, 0.1154f to 0.1991f),
+            arrayOf(0.1667f to 0.2227f, 0.1641f to 0.2245f, 0.1667f to 0.2263f, 0.1692f to 0.2245f, 0.1667f to 0.2227f),
+            arrayOf(0.2385f to 0.2136f, 0.2385f to 0.2118f, 0.2359f to 0.2100f, 0.2308f to 0.2100f, 0.2256f to 0.2118f, 0.2231f to 0.2136f, 0.2205f to 0.2173f, 0.2205f to 0.2209f, 0.2231f to 0.2245f, 0.2282f to 0.2263f, 0.2359f to 0.2263f, 0.2436f to 0.2227f, 0.2487f to 0.2173f),
+            arrayOf(0.2718f to 0.2154f, 0.2692f to 0.2118f, 0.2641f to 0.2100f, 0.2590f to 0.2100f, 0.2538f to 0.2118f, 0.2513f to 0.2136f, 0.2487f to 0.2173f, 0.2487f to 0.2209f, 0.2513f to 0.2245f, 0.2564f to 0.2263f, 0.2615f to 0.2263f, 0.2667f to 0.2245f, 0.2692f to 0.2209f, 0.2744f to 0.2100f, 0.2718f to 0.2191f, 0.2718f to 0.2245f, 0.2744f to 0.2263f, 0.2769f to 0.2263f, 0.2821f to 0.2245f, 0.2846f to 0.2227f, 0.2897f to 0.2173f),
+            arrayOf(0.2897f to 0.2173f, 0.2949f to 0.2118f, 0.3026f to 0.2027f, 0.3051f to 0.1991f, 0.3077f to 0.1937f, 0.3077f to 0.1901f, 0.3051f to 0.1882f, 0.3000f to 0.1901f, 0.2974f to 0.1937f, 0.2949f to 0.2009f, 0.2923f to 0.2136f, 0.2923f to 0.2245f, 0.2949f to 0.2263f, 0.2974f to 0.2263f, 0.3026f to 0.2245f, 0.3051f to 0.2227f, 0.3103f to 0.2173f),
+            arrayOf(0.3103f to 0.2173f, 0.3154f to 0.2100f, 0.3103f to 0.2209f, 0.3103f to 0.2245f, 0.3128f to 0.2263f, 0.3179f to 0.2263f, 0.3231f to 0.2245f, 0.3282f to 0.2209f, 0.3333f to 0.2154f),
+            arrayOf(0.3359f to 0.2100f, 0.3308f to 0.2209f, 0.3308f to 0.2245f, 0.3333f to 0.2263f, 0.3359f to 0.2263f, 0.3410f to 0.2245f, 0.3436f to 0.2227f, 0.3487f to 0.2173f),
+            arrayOf(0.3487f to 0.2173f, 0.3538f to 0.2118f, 0.3615f to 0.2027f, 0.3641f to 0.1991f, 0.3667f to 0.1937f, 0.3667f to 0.1901f, 0.3641f to 0.1882f, 0.3590f to 0.1901f, 0.3564f to 0.1937f, 0.3538f to 0.2009f, 0.3513f to 0.2136f, 0.3513f to 0.2245f, 0.3538f to 0.2263f, 0.3564f to 0.2263f, 0.3615f to 0.2245f, 0.3641f to 0.2227f, 0.3692f to 0.2173f),
+            arrayOf(0.4333f to 0.2154f, 0.4308f to 0.2118f, 0.4256f to 0.2100f, 0.4205f to 0.2100f, 0.4154f to 0.2118f, 0.4128f to 0.2136f, 0.4103f to 0.2173f, 0.4103f to 0.2209f, 0.4128f to 0.2245f, 0.4179f to 0.2263f, 0.4231f to 0.2263f, 0.4282f to 0.2245f, 0.4308f to 0.2209f, 0.4462f to 0.1882f),
+            arrayOf(0.4359f to 0.2100f, 0.4333f to 0.2191f, 0.4333f to 0.2245f, 0.4359f to 0.2263f, 0.4385f to 0.2263f, 0.4436f to 0.2245f, 0.4462f to 0.2227f, 0.4513f to 0.2173f),
+            arrayOf(0.4590f to 0.2009f, 0.4590f to 0.2027f, 0.4615f to 0.2027f, 0.4615f to 0.2009f, 0.4590f to 0.2009f),
+            arrayOf(0.4513f to 0.2173f, 0.4564f to 0.2100f, 0.4513f to 0.2209f, 0.4513f to 0.2245f, 0.4538f to 0.2263f, 0.4564f to 0.2263f, 0.4615f to 0.2245f, 0.4641f to 0.2227f, 0.4692f to 0.2173f),
+            arrayOf(0.4692f to 0.2173f, 0.4744f to 0.2118f, 0.4795f to 0.2100f, 0.4821f to 0.2118f, 0.4821f to 0.2136f, 0.4795f to 0.2209f, 0.4769f to 0.2263f),
+            arrayOf(0.4795f to 0.2209f, 0.4821f to 0.2173f, 0.4872f to 0.2118f, 0.4923f to 0.2100f, 0.4974f to 0.2100f, 0.5000f to 0.2118f, 0.5000f to 0.2154f, 0.4974f to 0.2209f, 0.4974f to 0.2245f, 0.5000f to 0.2263f, 0.5026f to 0.2263f, 0.5077f to 0.2245f, 0.5103f to 0.2227f, 0.5154f to 0.2173f),
+            arrayOf(0.5564f to 0.2173f, 0.5615f to 0.2118f, 0.5667f to 0.2100f, 0.5692f to 0.2118f, 0.5692f to 0.2136f, 0.5667f to 0.2209f, 0.5641f to 0.2263f),
+            arrayOf(0.5667f to 0.2209f, 0.5692f to 0.2173f, 0.5744f to 0.2118f, 0.5795f to 0.2100f, 0.5846f to 0.2100f, 0.5872f to 0.2118f, 0.5872f to 0.2154f, 0.5846f to 0.2209f, 0.5846f to 0.2245f, 0.5872f to 0.2263f, 0.5897f to 0.2263f, 0.5949f to 0.2245f, 0.5974f to 0.2227f, 0.6026f to 0.2173f),
+            arrayOf(0.6026f to 0.2173f, 0.6077f to 0.2100f, 0.6026f to 0.2209f, 0.6026f to 0.2245f, 0.6051f to 0.2263f, 0.6103f to 0.2263f, 0.6154f to 0.2245f, 0.6205f to 0.2209f, 0.6256f to 0.2154f),
+            arrayOf(0.6282f to 0.2100f, 0.6231f to 0.2209f, 0.6231f to 0.2245f, 0.6256f to 0.2263f, 0.6282f to 0.2263f, 0.6333f to 0.2245f, 0.6359f to 0.2227f, 0.6410f to 0.2173f),
+            arrayOf(0.6487f to 0.2009f, 0.6487f to 0.2027f, 0.6513f to 0.2027f, 0.6513f to 0.2009f, 0.6487f to 0.2009f),
+            arrayOf(0.6410f to 0.2173f, 0.6462f to 0.2100f, 0.6410f to 0.2209f, 0.6410f to 0.2245f, 0.6436f to 0.2263f, 0.6462f to 0.2263f, 0.6513f to 0.2245f, 0.6538f to 0.2227f, 0.6590f to 0.2173f),
+            arrayOf(0.6821f to 0.2154f, 0.6795f to 0.2118f, 0.6744f to 0.2100f, 0.6692f to 0.2100f, 0.6641f to 0.2118f, 0.6615f to 0.2136f, 0.6590f to 0.2173f, 0.6590f to 0.2209f, 0.6615f to 0.2245f, 0.6667f to 0.2263f, 0.6718f to 0.2263f, 0.6769f to 0.2245f, 0.6795f to 0.2209f, 0.6846f to 0.2100f, 0.6821f to 0.2191f, 0.6821f to 0.2245f, 0.6846f to 0.2263f, 0.6872f to 0.2263f, 0.6923f to 0.2245f, 0.6949f to 0.2227f, 0.7000f to 0.2173f),
+            arrayOf(0.1214f to 0.2827f, 0.1245f to 0.2849f, 0.1214f to 0.2870f, 0.1184f to 0.2849f, 0.1184f to 0.2827f, 0.1214f to 0.2784f, 0.1245f to 0.2762f, 0.1337f to 0.2740f, 0.1428f to 0.2740f, 0.1520f to 0.2762f, 0.1551f to 0.2805f, 0.1551f to 0.2849f, 0.1520f to 0.2892f, 0.1459f to 0.2935f, 0.1367f to 0.2978f, 0.1245f to 0.3022f, 0.1153f to 0.3065f, 0.1092f to 0.3108f, 0.1031f to 0.3195f),
+            arrayOf(0.1428f to 0.2740f, 0.1490f to 0.2762f, 0.1520f to 0.2805f, 0.1520f to 0.2849f, 0.1490f to 0.2892f, 0.1428f to 0.2935f, 0.1245f to 0.3022f),
+            arrayOf(0.1061f to 0.3151f, 0.1092f to 0.3130f, 0.1153f to 0.3130f, 0.1306f to 0.3173f, 0.1398f to 0.3173f, 0.1459f to 0.3151f, 0.1490f to 0.3108f),
+            arrayOf(0.1153f to 0.3130f, 0.1306f to 0.3195f, 0.1398f to 0.3195f, 0.1459f to 0.3173f, 0.1490f to 0.3108f),
+            arrayOf(0.1796f to 0.3151f, 0.1765f to 0.3173f, 0.1796f to 0.3195f, 0.1826f to 0.3173f, 0.1796f to 0.3151f),
+            arrayOf(0.2530f to 0.2892f, 0.2530f to 0.2913f, 0.2561f to 0.2913f, 0.2561f to 0.2892f, 0.2530f to 0.2892f),
+            arrayOf(0.2438f to 0.3087f, 0.2499f to 0.3000f, 0.2316f to 0.3389f, 0.2285f to 0.3433f, 0.2224f to 0.3454f, 0.2193f to 0.3433f, 0.2193f to 0.3389f, 0.2224f to 0.3325f, 0.2316f to 0.3260f, 0.2408f to 0.3216f, 0.2469f to 0.3195f, 0.2561f to 0.3151f, 0.2652f to 0.3087f),
+            arrayOf(0.2836f to 0.3000f, 0.2775f to 0.3000f, 0.2714f to 0.3022f, 0.2683f to 0.3043f, 0.2652f to 0.3087f, 0.2652f to 0.3130f, 0.2683f to 0.3173f, 0.2744f to 0.3195f, 0.2805f to 0.3195f, 0.2867f to 0.3173f, 0.2897f to 0.3151f, 0.2928f to 0.3108f, 0.2928f to 0.3065f, 0.2897f to 0.3022f, 0.2836f to 0.3000f, 0.2805f to 0.3022f, 0.2805f to 0.3065f, 0.2836f to 0.3108f, 0.2897f to 0.3130f, 0.2989f to 0.3130f, 0.3050f to 0.3108f, 0.3081f to 0.3087f),
+            arrayOf(0.3295f to 0.3043f, 0.3295f to 0.3022f, 0.3264f to 0.3000f, 0.3203f to 0.3000f, 0.3142f to 0.3022f, 0.3111f to 0.3043f, 0.3081f to 0.3087f, 0.3081f to 0.3130f, 0.3111f to 0.3173f, 0.3173f to 0.3195f, 0.3264f to 0.3195f, 0.3356f to 0.3151f, 0.3417f to 0.3087f),
+            arrayOf(0.3417f to 0.3087f, 0.3479f to 0.3000f, 0.3417f to 0.3130f, 0.3417f to 0.3173f, 0.3448f to 0.3195f, 0.3509f to 0.3195f, 0.3570f to 0.3173f, 0.3632f to 0.3130f, 0.3693f to 0.3065f),
+            arrayOf(0.3723f to 0.3000f, 0.3662f to 0.3130f, 0.3662f to 0.3173f, 0.3693f to 0.3195f, 0.3723f to 0.3195f, 0.3785f to 0.3173f, 0.3815f to 0.3151f, 0.3877f to 0.3087f),
+            arrayOf(0.3877f to 0.3087f, 0.3938f to 0.3022f, 0.4030f to 0.2913f, 0.4060f to 0.2870f, 0.4091f to 0.2805f, 0.4091f to 0.2762f, 0.4060f to 0.2740f, 0.3999f to 0.2762f, 0.3968f to 0.2805f, 0.3938f to 0.2892f, 0.3907f to 0.3043f, 0.3907f to 0.3173f, 0.3938f to 0.3195f, 0.3968f to 0.3195f, 0.4030f to 0.3173f, 0.4060f to 0.3151f, 0.4121f to 0.3087f),
+            arrayOf(0.4611f to 0.3087f, 0.4733f to 0.2978f, 0.4795f to 0.2913f, 0.4825f to 0.2870f, 0.4856f to 0.2805f, 0.4856f to 0.2762f, 0.4825f to 0.2740f, 0.4764f to 0.2762f, 0.4733f to 0.2805f, 0.4672f to 0.2978f, 0.4580f to 0.3173f, 0.4489f to 0.3325f, 0.4458f to 0.3389f, 0.4458f to 0.3433f, 0.4489f to 0.3454f, 0.4550f to 0.3433f, 0.4580f to 0.3368f, 0.4611f to 0.3173f, 0.4642f to 0.3195f, 0.4703f to 0.3195f, 0.4764f to 0.3173f, 0.4795f to 0.3151f, 0.4856f to 0.3087f),
+            arrayOf(0.4886f to 0.3151f, 0.4948f to 0.3130f, 0.4978f to 0.3108f, 0.5009f to 0.3065f, 0.5009f to 0.3022f, 0.4978f to 0.3000f, 0.4948f to 0.3000f, 0.4886f to 0.3022f, 0.4856f to 0.3065f, 0.4856f to 0.3130f, 0.4886f to 0.3173f, 0.4948f to 0.3195f, 0.5009f to 0.3195f, 0.5070f to 0.3173f, 0.5101f to 0.3151f, 0.5162f to 0.3087f),
+            arrayOf(0.5162f to 0.3087f, 0.5223f to 0.3022f, 0.5254f to 0.2978f, 0.5254f to 0.3022f, 0.5345f to 0.3022f, 0.5376f to 0.3043f, 0.5376f to 0.3087f, 0.5345f to 0.3151f, 0.5345f to 0.3173f, 0.5376f to 0.3195f, 0.5407f to 0.3195f, 0.5468f to 0.3173f, 0.5498f to 0.3151f, 0.5560f to 0.3087f),
+            arrayOf(0.5651f to 0.2892f, 0.5651f to 0.2913f, 0.5682f to 0.2913f, 0.5682f to 0.2892f, 0.5651f to 0.2892f),
+            arrayOf(0.5560f to 0.3087f, 0.5621f to 0.3000f, 0.5560f to 0.3130f, 0.5560f to 0.3173f, 0.5590f to 0.3195f, 0.5621f to 0.3195f, 0.5682f to 0.3173f, 0.5713f to 0.3151f, 0.5774f to 0.3087f),
+            arrayOf(0.5988f to 0.3043f, 0.5988f to 0.3022f, 0.5957f to 0.3000f, 0.5896f to 0.3000f, 0.5835f to 0.3022f, 0.5804f to 0.3043f, 0.5774f to 0.3087f, 0.5774f to 0.3130f, 0.5804f to 0.3173f, 0.5866f to 0.3195f, 0.5957f to 0.3195f, 0.6049f to 0.3151f, 0.6110f to 0.3087f),
+            arrayOf(0.6202f to 0.2892f, 0.6202f to 0.2913f, 0.6233f to 0.2913f, 0.6233f to 0.2892f, 0.6202f to 0.2892f),
+            arrayOf(0.6110f to 0.3087f, 0.6172f to 0.3000f, 0.6110f to 0.3130f, 0.6110f to 0.3173f, 0.6141f to 0.3195f, 0.6172f to 0.3195f, 0.6233f to 0.3173f, 0.6263f to 0.3151f, 0.6325f to 0.3087f),
+            arrayOf(0.6325f to 0.3087f, 0.6386f to 0.3022f, 0.6447f to 0.2935f),
+            arrayOf(0.6539f to 0.2740f, 0.6355f to 0.3130f, 0.6355f to 0.3173f, 0.6386f to 0.3195f, 0.6447f to 0.3195f, 0.6508f to 0.3173f, 0.6539f to 0.3151f, 0.6600f to 0.3087f),
+            arrayOf(0.6355f to 0.2913f, 0.6569f to 0.2913f),
+            arrayOf(0.1239f to 0.4256f, 0.1213f to 0.4219f, 0.1160f to 0.4200f, 0.1106f to 0.4200f, 0.1053f to 0.4219f, 0.1027f to 0.4238f, 0.1000f to 0.4275f, 0.1000f to 0.4313f, 0.1027f to 0.4351f, 0.1080f to 0.4369f, 0.1133f to 0.4369f, 0.1186f to 0.4351f, 0.1213f to 0.4313f, 0.1373f to 0.3974f),
+            arrayOf(0.1266f to 0.4200f, 0.1239f to 0.4294f, 0.1239f to 0.4351f, 0.1266f to 0.4369f, 0.1293f to 0.4369f, 0.1346f to 0.4351f, 0.1373f to 0.4332f, 0.1426f to 0.4275f),
+            arrayOf(0.1426f to 0.4275f, 0.1479f to 0.4200f, 0.1426f to 0.4313f, 0.1426f to 0.4351f, 0.1452f to 0.4369f, 0.1506f to 0.4369f, 0.1559f to 0.4351f, 0.1612f to 0.4313f, 0.1665f to 0.4256f),
+            arrayOf(0.1692f to 0.4200f, 0.1639f to 0.4313f, 0.1639f to 0.4351f, 0.1665f to 0.4369f, 0.1692f to 0.4369f, 0.1745f to 0.4351f, 0.1772f to 0.4332f, 0.1825f to 0.4275f),
+            arrayOf(0.1825f to 0.4275f, 0.1878f to 0.4219f, 0.1931f to 0.4200f, 0.1958f to 0.4219f, 0.1958f to 0.4238f, 0.1931f to 0.4313f, 0.1905f to 0.4369f),
+            arrayOf(0.1931f to 0.4313f, 0.1958f to 0.4275f, 0.2011f to 0.4219f, 0.2064f to 0.4200f, 0.2118f to 0.4200f, 0.2144f to 0.4219f, 0.2144f to 0.4238f, 0.2118f to 0.4313f, 0.2091f to 0.4369f),
+            arrayOf(0.2118f to 0.4313f, 0.2144f to 0.4275f, 0.2197f to 0.4219f, 0.2251f to 0.4200f, 0.2304f to 0.4200f, 0.2330f to 0.4219f, 0.2330f to 0.4256f, 0.2304f to 0.4313f, 0.2304f to 0.4351f, 0.2330f to 0.4369f, 0.2357f to 0.4369f, 0.2410f to 0.4351f, 0.2437f to 0.4332f, 0.2490f to 0.4275f),
+            arrayOf(0.2570f to 0.4106f, 0.2570f to 0.4125f, 0.2597f to 0.4125f, 0.2597f to 0.4106f, 0.2570f to 0.4106f),
+            arrayOf(0.2490f to 0.4275f, 0.2543f to 0.4200f, 0.2490f to 0.4313f, 0.2490f to 0.4351f, 0.2517f to 0.4369f, 0.2543f to 0.4369f, 0.2597f to 0.4351f, 0.2623f to 0.4332f, 0.2676f to 0.4275f),
+            arrayOf(0.2676f to 0.4275f, 0.2730f to 0.4219f, 0.2783f to 0.4200f, 0.2809f to 0.4219f, 0.2809f to 0.4238f, 0.2783f to 0.4313f, 0.2756f to 0.4369f),
+            arrayOf(0.2783f to 0.4313f, 0.2809f to 0.4275f, 0.2863f to 0.4219f, 0.2916f to 0.4200f, 0.2969f to 0.4200f, 0.2996f to 0.4219f, 0.2996f to 0.4256f, 0.2969f to 0.4313f, 0.2969f to 0.4351f, 0.2996f to 0.4369f, 0.3022f to 0.4369f, 0.3076f to 0.4351f, 0.3102f to 0.4332f, 0.3155f to 0.4275f),
+            arrayOf(0.3235f to 0.4106f, 0.3235f to 0.4125f, 0.3262f to 0.4125f, 0.3262f to 0.4106f, 0.3235f to 0.4106f),
+            arrayOf(0.3155f to 0.4275f, 0.3209f to 0.4200f, 0.3155f to 0.4313f, 0.3155f to 0.4351f, 0.3182f to 0.4369f, 0.3209f to 0.4369f, 0.3262f to 0.4351f, 0.3288f to 0.4332f, 0.3342f to 0.4275f),
+            arrayOf(0.3528f to 0.4238f, 0.3528f to 0.4219f, 0.3501f to 0.4200f, 0.3448f to 0.4200f, 0.3395f to 0.4219f, 0.3368f to 0.4238f, 0.3342f to 0.4275f, 0.3342f to 0.4313f, 0.3368f to 0.4351f, 0.3421f to 0.4369f, 0.3501f to 0.4369f, 0.3581f to 0.4332f, 0.3634f to 0.4275f),
+            arrayOf(0.3874f to 0.4256f, 0.3847f to 0.4219f, 0.3794f to 0.4200f, 0.3741f to 0.4200f, 0.3688f to 0.4219f, 0.3661f to 0.4238f, 0.3634f to 0.4275f, 0.3634f to 0.4313f, 0.3661f to 0.4351f, 0.3714f to 0.4369f, 0.3767f to 0.4369f, 0.3821f to 0.4351f, 0.3847f to 0.4313f, 0.3900f to 0.4200f, 0.3874f to 0.4294f, 0.3874f to 0.4351f, 0.3900f to 0.4369f, 0.3927f to 0.4369f, 0.3980f to 0.4351f, 0.4007f to 0.4332f, 0.4060f to 0.4275f),
+            arrayOf(0.4140f to 0.4369f, 0.4113f to 0.4351f, 0.4140f to 0.4332f, 0.4167f to 0.4351f, 0.4167f to 0.4369f, 0.4140f to 0.4407f, 0.4087f to 0.4445f),
+            arrayOf(0.4779f to 0.4275f, 0.4832f to 0.4219f, 0.4912f to 0.4125f, 0.4938f to 0.4087f, 0.4965f to 0.4031f, 0.4965f to 0.3993f, 0.4938f to 0.3974f, 0.4885f to 0.3993f, 0.4858f to 0.4031f, 0.4832f to 0.4106f, 0.4805f to 0.4238f, 0.4805f to 0.4351f, 0.4832f to 0.4369f, 0.4858f to 0.4369f, 0.4912f to 0.4351f, 0.4938f to 0.4332f, 0.4991f to 0.4275f),
+            arrayOf(0.5231f to 0.4256f, 0.5204f to 0.4219f, 0.5151f to 0.4200f, 0.5098f to 0.4200f, 0.5045f to 0.4219f, 0.5018f to 0.4238f, 0.4991f to 0.4275f, 0.4991f to 0.4313f, 0.5018f to 0.4351f, 0.5071f to 0.4369f, 0.5124f to 0.4369f, 0.5178f to 0.4351f, 0.5204f to 0.4313f, 0.5258f to 0.4200f, 0.5231f to 0.4294f, 0.5231f to 0.4351f, 0.5258f to 0.4369f, 0.5284f to 0.4369f, 0.5337f to 0.4351f, 0.5364f to 0.4332f, 0.5417f to 0.4275f),
+            arrayOf(0.6162f to 0.4049f, 0.6029f to 0.4369f),
+            arrayOf(0.6215f to 0.3974f, 0.6056f to 0.4369f),
+            arrayOf(0.6215f to 0.3974f, 0.6136f to 0.4031f, 0.6056f to 0.4068f, 0.6003f to 0.4087f),
+            arrayOf(0.6189f to 0.4031f, 0.6082f to 0.4068f, 0.6003f to 0.4087f),
+            arrayOf(0.6721f to 0.4049f, 0.6588f to 0.4369f),
+            arrayOf(0.6774f to 0.3974f, 0.6615f to 0.4369f),
+            arrayOf(0.6774f to 0.3974f, 0.6694f to 0.4031f, 0.6615f to 0.4068f, 0.6561f to 0.4087f),
+            arrayOf(0.6748f to 0.4031f, 0.6641f to 0.4068f, 0.6561f to 0.4087f),
+            arrayOf(0.7173f to 0.3974f, 0.7147f to 0.3993f, 0.7094f to 0.4219f),
+            arrayOf(0.7173f to 0.3993f, 0.7094f to 0.4219f),
+            arrayOf(0.7173f to 0.3974f, 0.7200f to 0.3993f, 0.7094f to 0.4219f),
+            arrayOf(0.7040f to 0.4332f, 0.7014f to 0.4351f, 0.7040f to 0.4369f, 0.7067f to 0.4351f, 0.7040f to 0.4332f))) pen(sheet, *line)
+        picture("demo-sheet-1")
+        open { first(hasContentDescription("Marker")).performClick() }
+        pen(sheet, 0.07f to 0.105f, 0.88f to 0.107f)
+        picture("demo-sheet-2")
+        println("SHEET " + sheet.fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test @Config(qualifiers = "ro-rRO-w1280dp-h800dp-land-hdpi") fun `demo, a tablet`() {
+        films()
+        pdfShelf()
+        start(dark = false)
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { text("Citește").performClick() }
+        repeat(150) { waitABit() }
+        picture("demo-tablet-pages")
+        open { first(hasContentDescription("Caietul cărții")).performClick() }
+        repeat(60) { waitABit() }
+        val sheet = first(hasTestTag("sheet"))
+        for (line in listOf(
+            arrayOf(0.1226f to 0.0722f, 0.1161f to 0.0745f, 0.1128f to 0.0791f, 0.1095f to 0.0884f, 0.1062f to 0.1023f, 0.1030f to 0.1093f, 0.0997f to 0.1139f, 0.0931f to 0.1185f, 0.0866f to 0.1209f, 0.0800f to 0.1209f, 0.0767f to 0.1185f, 0.0767f to 0.1139f, 0.0800f to 0.1116f, 0.0866f to 0.1116f, 0.0931f to 0.1139f, 0.0997f to 0.1185f, 0.1095f to 0.1209f, 0.1193f to 0.1209f, 0.1292f to 0.1185f, 0.1357f to 0.1139f, 0.1423f to 0.1046f, 0.1456f to 0.0930f, 0.1456f to 0.0838f, 0.1423f to 0.0768f, 0.1390f to 0.0745f, 0.1325f to 0.0722f, 0.1226f to 0.0722f, 0.1161f to 0.0768f, 0.1161f to 0.0815f, 0.1193f to 0.0884f, 0.1259f to 0.0954f, 0.1325f to 0.1000f, 0.1423f to 0.1046f, 0.1489f to 0.1070f),
+            arrayOf(0.1587f to 0.1162f, 0.1652f to 0.1139f, 0.1685f to 0.1116f, 0.1718f to 0.1070f, 0.1718f to 0.1023f, 0.1685f to 0.1000f, 0.1652f to 0.1000f, 0.1587f to 0.1023f, 0.1554f to 0.1070f, 0.1554f to 0.1139f, 0.1587f to 0.1185f, 0.1652f to 0.1209f, 0.1718f to 0.1209f, 0.1784f to 0.1185f, 0.1816f to 0.1162f, 0.1882f to 0.1093f),
+            arrayOf(0.2407f to 0.1093f, 0.2472f to 0.1023f, 0.2505f to 0.0977f, 0.2472f to 0.1070f, 0.2275f to 0.1487f),
+            arrayOf(0.2472f to 0.1070f, 0.2505f to 0.1023f, 0.2570f to 0.1000f, 0.2636f to 0.1000f, 0.2702f to 0.1023f, 0.2734f to 0.1070f, 0.2734f to 0.1116f, 0.2702f to 0.1162f, 0.2669f to 0.1185f, 0.2603f to 0.1209f),
+            arrayOf(0.2472f to 0.1185f, 0.2538f to 0.1209f, 0.2636f to 0.1209f, 0.2734f to 0.1185f, 0.2800f to 0.1162f, 0.2898f to 0.1093f),
+            arrayOf(0.3095f to 0.1000f, 0.3030f to 0.1000f, 0.2964f to 0.1023f, 0.2931f to 0.1046f, 0.2898f to 0.1093f, 0.2898f to 0.1139f, 0.2931f to 0.1185f, 0.2997f to 0.1209f, 0.3062f to 0.1209f, 0.3128f to 0.1185f, 0.3161f to 0.1162f, 0.3193f to 0.1116f, 0.3193f to 0.1070f, 0.3161f to 0.1023f, 0.3095f to 0.1000f, 0.3062f to 0.1023f, 0.3062f to 0.1070f, 0.3095f to 0.1116f, 0.3161f to 0.1139f, 0.3259f to 0.1139f, 0.3325f to 0.1116f, 0.3357f to 0.1093f),
+            arrayOf(0.3357f to 0.1093f, 0.3423f to 0.1000f, 0.3390f to 0.1116f, 0.3390f to 0.1185f, 0.3423f to 0.1209f, 0.3456f to 0.1209f, 0.3554f to 0.1185f, 0.3620f to 0.1139f, 0.3652f to 0.1070f, 0.3652f to 0.1000f),
+            arrayOf(0.3652f to 0.1000f, 0.3685f to 0.1093f, 0.3718f to 0.1116f, 0.3784f to 0.1116f, 0.3849f to 0.1093f),
+            arrayOf(0.3882f to 0.1162f, 0.3948f to 0.1139f, 0.3980f to 0.1116f, 0.4013f to 0.1070f, 0.4013f to 0.1023f, 0.3980f to 0.1000f, 0.3948f to 0.1000f, 0.3882f to 0.1023f, 0.3849f to 0.1070f, 0.3849f to 0.1139f, 0.3882f to 0.1185f, 0.3948f to 0.1209f, 0.4013f to 0.1209f, 0.4079f to 0.1185f, 0.4111f to 0.1162f, 0.4177f to 0.1093f),
+            arrayOf(0.4177f to 0.1093f, 0.4243f to 0.1023f, 0.4275f to 0.0977f, 0.4275f to 0.1023f, 0.4341f to 0.1093f, 0.4374f to 0.1139f, 0.4374f to 0.1185f, 0.4308f to 0.1209f),
+            arrayOf(0.4177f to 0.1185f, 0.4243f to 0.1209f, 0.4374f to 0.1209f, 0.4439f to 0.1185f, 0.4472f to 0.1162f, 0.4538f to 0.1093f),
+            arrayOf(0.4538f to 0.1093f, 0.4603f to 0.1023f, 0.4669f to 0.0930f),
+            arrayOf(0.4767f to 0.0722f, 0.4570f to 0.1139f, 0.4570f to 0.1185f, 0.4603f to 0.1209f, 0.4669f to 0.1209f, 0.4734f to 0.1185f, 0.4767f to 0.1162f, 0.4833f to 0.1093f),
+            arrayOf(0.4570f to 0.0907f, 0.4800f to 0.0907f),
+            arrayOf(0.4931f to 0.0884f, 0.4931f to 0.0907f, 0.4964f to 0.0907f, 0.4964f to 0.0884f, 0.4931f to 0.0884f),
+            arrayOf(0.4833f to 0.1093f, 0.4898f to 0.1000f, 0.4833f to 0.1139f, 0.4833f to 0.1185f, 0.4866f to 0.1209f, 0.4898f to 0.1209f, 0.4964f to 0.1185f, 0.4997f to 0.1162f, 0.5062f to 0.1093f),
+            arrayOf(0.5062f to 0.1093f, 0.5128f to 0.1023f, 0.5193f to 0.0930f),
+            arrayOf(0.5292f to 0.0722f, 0.5095f to 0.1139f, 0.5095f to 0.1185f, 0.5128f to 0.1209f, 0.5193f to 0.1209f, 0.5259f to 0.1185f, 0.5292f to 0.1162f, 0.5357f to 0.1093f),
+            arrayOf(0.5095f to 0.0907f, 0.5325f to 0.0907f),
+            arrayOf(0.6111f to 0.1046f, 0.6111f to 0.1023f, 0.6079f to 0.1000f, 0.6013f to 0.1000f, 0.5948f to 0.1023f, 0.5915f to 0.1046f, 0.5882f to 0.1093f, 0.5882f to 0.1139f, 0.5915f to 0.1185f, 0.5980f to 0.1209f, 0.6079f to 0.1209f, 0.6177f to 0.1162f, 0.6243f to 0.1093f),
+            arrayOf(0.6439f to 0.1000f, 0.6374f to 0.1000f, 0.6308f to 0.1023f, 0.6275f to 0.1046f, 0.6243f to 0.1093f, 0.6243f to 0.1139f, 0.6275f to 0.1185f, 0.6341f to 0.1209f, 0.6407f to 0.1209f, 0.6472f to 0.1185f, 0.6505f to 0.1162f, 0.6538f to 0.1116f, 0.6538f to 0.1070f, 0.6505f to 0.1023f, 0.6439f to 0.1000f, 0.6407f to 0.1023f, 0.6407f to 0.1070f, 0.6439f to 0.1116f, 0.6505f to 0.1139f, 0.6603f to 0.1139f, 0.6669f to 0.1116f, 0.6702f to 0.1093f),
+            arrayOf(0.6702f to 0.1093f, 0.6767f to 0.1023f, 0.6800f to 0.0977f, 0.6767f to 0.1070f, 0.6570f to 0.1487f),
+            arrayOf(0.6767f to 0.1070f, 0.6800f to 0.1023f, 0.6866f to 0.1000f, 0.6931f to 0.1000f, 0.6997f to 0.1023f, 0.7030f to 0.1070f, 0.7030f to 0.1116f, 0.6997f to 0.1162f, 0.6964f to 0.1185f, 0.6898f to 0.1209f),
+            arrayOf(0.6767f to 0.1185f, 0.6833f to 0.1209f, 0.6931f to 0.1209f, 0.7030f to 0.1185f, 0.7095f to 0.1162f, 0.7193f to 0.1093f),
+            arrayOf(0.7292f to 0.0884f, 0.7292f to 0.0907f, 0.7325f to 0.0907f, 0.7325f to 0.0884f, 0.7292f to 0.0884f),
+            arrayOf(0.7193f to 0.1093f, 0.7259f to 0.1000f, 0.7193f to 0.1139f, 0.7193f to 0.1185f, 0.7226f to 0.1209f, 0.7259f to 0.1209f, 0.7325f to 0.1185f, 0.7357f to 0.1162f, 0.7423f to 0.1093f),
+            arrayOf(0.7521f to 0.0884f, 0.7521f to 0.0907f, 0.7554f to 0.0907f, 0.7554f to 0.0884f, 0.7521f to 0.0884f),
+            arrayOf(0.7423f to 0.1093f, 0.7489f to 0.1000f, 0.7423f to 0.1139f, 0.7423f to 0.1185f, 0.7456f to 0.1209f, 0.7489f to 0.1209f, 0.7554f to 0.1185f, 0.7587f to 0.1162f, 0.7652f to 0.1093f),
+            arrayOf(0.7652f to 0.1093f, 0.7718f to 0.1023f, 0.7816f to 0.0907f, 0.7849f to 0.0861f, 0.7882f to 0.0791f, 0.7882f to 0.0745f, 0.7849f to 0.0722f, 0.7784f to 0.0745f, 0.7751f to 0.0791f, 0.7718f to 0.0884f, 0.7685f to 0.1046f, 0.7685f to 0.1185f, 0.7718f to 0.1209f, 0.7751f to 0.1209f, 0.7816f to 0.1185f, 0.7849f to 0.1162f, 0.7915f to 0.1093f),
+            arrayOf(0.8111f to 0.1000f, 0.8046f to 0.1000f, 0.7980f to 0.1023f, 0.7948f to 0.1046f, 0.7915f to 0.1093f, 0.7915f to 0.1139f, 0.7948f to 0.1185f, 0.8013f to 0.1209f, 0.8079f to 0.1209f, 0.8144f to 0.1185f, 0.8177f to 0.1162f, 0.8210f to 0.1116f, 0.8210f to 0.1070f, 0.8177f to 0.1023f, 0.8111f to 0.1000f, 0.8079f to 0.1023f, 0.8079f to 0.1070f, 0.8111f to 0.1116f, 0.8177f to 0.1139f, 0.8275f to 0.1139f, 0.8341f to 0.1116f, 0.8374f to 0.1093f),
+            arrayOf(0.8374f to 0.1093f, 0.8439f to 0.1023f, 0.8472f to 0.0977f, 0.8472f to 0.1023f, 0.8570f to 0.1023f, 0.8603f to 0.1046f, 0.8603f to 0.1093f, 0.8570f to 0.1162f, 0.8570f to 0.1185f, 0.8603f to 0.1209f, 0.8636f to 0.1209f, 0.8702f to 0.1185f, 0.8734f to 0.1162f, 0.8800f to 0.1093f),
+            arrayOf(0.1308f to 0.1955f, 0.1179f to 0.2263f),
+            arrayOf(0.1359f to 0.1882f, 0.1205f to 0.2263f),
+            arrayOf(0.1359f to 0.1882f, 0.1282f to 0.1937f, 0.1205f to 0.1973f, 0.1154f to 0.1991f),
+            arrayOf(0.1333f to 0.1937f, 0.1231f to 0.1973f, 0.1154f to 0.1991f),
+            arrayOf(0.1667f to 0.2227f, 0.1641f to 0.2245f, 0.1667f to 0.2263f, 0.1692f to 0.2245f, 0.1667f to 0.2227f),
+            arrayOf(0.2385f to 0.2136f, 0.2385f to 0.2118f, 0.2359f to 0.2100f, 0.2308f to 0.2100f, 0.2256f to 0.2118f, 0.2231f to 0.2136f, 0.2205f to 0.2173f, 0.2205f to 0.2209f, 0.2231f to 0.2245f, 0.2282f to 0.2263f, 0.2359f to 0.2263f, 0.2436f to 0.2227f, 0.2487f to 0.2173f),
+            arrayOf(0.2718f to 0.2154f, 0.2692f to 0.2118f, 0.2641f to 0.2100f, 0.2590f to 0.2100f, 0.2538f to 0.2118f, 0.2513f to 0.2136f, 0.2487f to 0.2173f, 0.2487f to 0.2209f, 0.2513f to 0.2245f, 0.2564f to 0.2263f, 0.2615f to 0.2263f, 0.2667f to 0.2245f, 0.2692f to 0.2209f, 0.2744f to 0.2100f, 0.2718f to 0.2191f, 0.2718f to 0.2245f, 0.2744f to 0.2263f, 0.2769f to 0.2263f, 0.2821f to 0.2245f, 0.2846f to 0.2227f, 0.2897f to 0.2173f),
+            arrayOf(0.2897f to 0.2173f, 0.2949f to 0.2118f, 0.3026f to 0.2027f, 0.3051f to 0.1991f, 0.3077f to 0.1937f, 0.3077f to 0.1901f, 0.3051f to 0.1882f, 0.3000f to 0.1901f, 0.2974f to 0.1937f, 0.2949f to 0.2009f, 0.2923f to 0.2136f, 0.2923f to 0.2245f, 0.2949f to 0.2263f, 0.2974f to 0.2263f, 0.3026f to 0.2245f, 0.3051f to 0.2227f, 0.3103f to 0.2173f),
+            arrayOf(0.3103f to 0.2173f, 0.3154f to 0.2100f, 0.3103f to 0.2209f, 0.3103f to 0.2245f, 0.3128f to 0.2263f, 0.3179f to 0.2263f, 0.3231f to 0.2245f, 0.3282f to 0.2209f, 0.3333f to 0.2154f),
+            arrayOf(0.3359f to 0.2100f, 0.3308f to 0.2209f, 0.3308f to 0.2245f, 0.3333f to 0.2263f, 0.3359f to 0.2263f, 0.3410f to 0.2245f, 0.3436f to 0.2227f, 0.3487f to 0.2173f),
+            arrayOf(0.3487f to 0.2173f, 0.3538f to 0.2118f, 0.3615f to 0.2027f, 0.3641f to 0.1991f, 0.3667f to 0.1937f, 0.3667f to 0.1901f, 0.3641f to 0.1882f, 0.3590f to 0.1901f, 0.3564f to 0.1937f, 0.3538f to 0.2009f, 0.3513f to 0.2136f, 0.3513f to 0.2245f, 0.3538f to 0.2263f, 0.3564f to 0.2263f, 0.3615f to 0.2245f, 0.3641f to 0.2227f, 0.3692f to 0.2173f),
+            arrayOf(0.4333f to 0.2154f, 0.4308f to 0.2118f, 0.4256f to 0.2100f, 0.4205f to 0.2100f, 0.4154f to 0.2118f, 0.4128f to 0.2136f, 0.4103f to 0.2173f, 0.4103f to 0.2209f, 0.4128f to 0.2245f, 0.4179f to 0.2263f, 0.4231f to 0.2263f, 0.4282f to 0.2245f, 0.4308f to 0.2209f, 0.4462f to 0.1882f),
+            arrayOf(0.4359f to 0.2100f, 0.4333f to 0.2191f, 0.4333f to 0.2245f, 0.4359f to 0.2263f, 0.4385f to 0.2263f, 0.4436f to 0.2245f, 0.4462f to 0.2227f, 0.4513f to 0.2173f),
+            arrayOf(0.4590f to 0.2009f, 0.4590f to 0.2027f, 0.4615f to 0.2027f, 0.4615f to 0.2009f, 0.4590f to 0.2009f),
+            arrayOf(0.4513f to 0.2173f, 0.4564f to 0.2100f, 0.4513f to 0.2209f, 0.4513f to 0.2245f, 0.4538f to 0.2263f, 0.4564f to 0.2263f, 0.4615f to 0.2245f, 0.4641f to 0.2227f, 0.4692f to 0.2173f),
+            arrayOf(0.4692f to 0.2173f, 0.4744f to 0.2118f, 0.4795f to 0.2100f, 0.4821f to 0.2118f, 0.4821f to 0.2136f, 0.4795f to 0.2209f, 0.4769f to 0.2263f),
+            arrayOf(0.4795f to 0.2209f, 0.4821f to 0.2173f, 0.4872f to 0.2118f, 0.4923f to 0.2100f, 0.4974f to 0.2100f, 0.5000f to 0.2118f, 0.5000f to 0.2154f, 0.4974f to 0.2209f, 0.4974f to 0.2245f, 0.5000f to 0.2263f, 0.5026f to 0.2263f, 0.5077f to 0.2245f, 0.5103f to 0.2227f, 0.5154f to 0.2173f),
+            arrayOf(0.5564f to 0.2173f, 0.5615f to 0.2118f, 0.5667f to 0.2100f, 0.5692f to 0.2118f, 0.5692f to 0.2136f, 0.5667f to 0.2209f, 0.5641f to 0.2263f),
+            arrayOf(0.5667f to 0.2209f, 0.5692f to 0.2173f, 0.5744f to 0.2118f, 0.5795f to 0.2100f, 0.5846f to 0.2100f, 0.5872f to 0.2118f, 0.5872f to 0.2154f, 0.5846f to 0.2209f, 0.5846f to 0.2245f, 0.5872f to 0.2263f, 0.5897f to 0.2263f, 0.5949f to 0.2245f, 0.5974f to 0.2227f, 0.6026f to 0.2173f),
+            arrayOf(0.6026f to 0.2173f, 0.6077f to 0.2100f, 0.6026f to 0.2209f, 0.6026f to 0.2245f, 0.6051f to 0.2263f, 0.6103f to 0.2263f, 0.6154f to 0.2245f, 0.6205f to 0.2209f, 0.6256f to 0.2154f),
+            arrayOf(0.6282f to 0.2100f, 0.6231f to 0.2209f, 0.6231f to 0.2245f, 0.6256f to 0.2263f, 0.6282f to 0.2263f, 0.6333f to 0.2245f, 0.6359f to 0.2227f, 0.6410f to 0.2173f),
+            arrayOf(0.6487f to 0.2009f, 0.6487f to 0.2027f, 0.6513f to 0.2027f, 0.6513f to 0.2009f, 0.6487f to 0.2009f),
+            arrayOf(0.6410f to 0.2173f, 0.6462f to 0.2100f, 0.6410f to 0.2209f, 0.6410f to 0.2245f, 0.6436f to 0.2263f, 0.6462f to 0.2263f, 0.6513f to 0.2245f, 0.6538f to 0.2227f, 0.6590f to 0.2173f),
+            arrayOf(0.6821f to 0.2154f, 0.6795f to 0.2118f, 0.6744f to 0.2100f, 0.6692f to 0.2100f, 0.6641f to 0.2118f, 0.6615f to 0.2136f, 0.6590f to 0.2173f, 0.6590f to 0.2209f, 0.6615f to 0.2245f, 0.6667f to 0.2263f, 0.6718f to 0.2263f, 0.6769f to 0.2245f, 0.6795f to 0.2209f, 0.6846f to 0.2100f, 0.6821f to 0.2191f, 0.6821f to 0.2245f, 0.6846f to 0.2263f, 0.6872f to 0.2263f, 0.6923f to 0.2245f, 0.6949f to 0.2227f, 0.7000f to 0.2173f),
+            arrayOf(0.1214f to 0.2827f, 0.1245f to 0.2849f, 0.1214f to 0.2870f, 0.1184f to 0.2849f, 0.1184f to 0.2827f, 0.1214f to 0.2784f, 0.1245f to 0.2762f, 0.1337f to 0.2740f, 0.1428f to 0.2740f, 0.1520f to 0.2762f, 0.1551f to 0.2805f, 0.1551f to 0.2849f, 0.1520f to 0.2892f, 0.1459f to 0.2935f, 0.1367f to 0.2978f, 0.1245f to 0.3022f, 0.1153f to 0.3065f, 0.1092f to 0.3108f, 0.1031f to 0.3195f),
+            arrayOf(0.1428f to 0.2740f, 0.1490f to 0.2762f, 0.1520f to 0.2805f, 0.1520f to 0.2849f, 0.1490f to 0.2892f, 0.1428f to 0.2935f, 0.1245f to 0.3022f),
+            arrayOf(0.1061f to 0.3151f, 0.1092f to 0.3130f, 0.1153f to 0.3130f, 0.1306f to 0.3173f, 0.1398f to 0.3173f, 0.1459f to 0.3151f, 0.1490f to 0.3108f),
+            arrayOf(0.1153f to 0.3130f, 0.1306f to 0.3195f, 0.1398f to 0.3195f, 0.1459f to 0.3173f, 0.1490f to 0.3108f),
+            arrayOf(0.1796f to 0.3151f, 0.1765f to 0.3173f, 0.1796f to 0.3195f, 0.1826f to 0.3173f, 0.1796f to 0.3151f),
+            arrayOf(0.2530f to 0.2892f, 0.2530f to 0.2913f, 0.2561f to 0.2913f, 0.2561f to 0.2892f, 0.2530f to 0.2892f),
+            arrayOf(0.2438f to 0.3087f, 0.2499f to 0.3000f, 0.2316f to 0.3389f, 0.2285f to 0.3433f, 0.2224f to 0.3454f, 0.2193f to 0.3433f, 0.2193f to 0.3389f, 0.2224f to 0.3325f, 0.2316f to 0.3260f, 0.2408f to 0.3216f, 0.2469f to 0.3195f, 0.2561f to 0.3151f, 0.2652f to 0.3087f),
+            arrayOf(0.2836f to 0.3000f, 0.2775f to 0.3000f, 0.2714f to 0.3022f, 0.2683f to 0.3043f, 0.2652f to 0.3087f, 0.2652f to 0.3130f, 0.2683f to 0.3173f, 0.2744f to 0.3195f, 0.2805f to 0.3195f, 0.2867f to 0.3173f, 0.2897f to 0.3151f, 0.2928f to 0.3108f, 0.2928f to 0.3065f, 0.2897f to 0.3022f, 0.2836f to 0.3000f, 0.2805f to 0.3022f, 0.2805f to 0.3065f, 0.2836f to 0.3108f, 0.2897f to 0.3130f, 0.2989f to 0.3130f, 0.3050f to 0.3108f, 0.3081f to 0.3087f),
+            arrayOf(0.3295f to 0.3043f, 0.3295f to 0.3022f, 0.3264f to 0.3000f, 0.3203f to 0.3000f, 0.3142f to 0.3022f, 0.3111f to 0.3043f, 0.3081f to 0.3087f, 0.3081f to 0.3130f, 0.3111f to 0.3173f, 0.3173f to 0.3195f, 0.3264f to 0.3195f, 0.3356f to 0.3151f, 0.3417f to 0.3087f),
+            arrayOf(0.3417f to 0.3087f, 0.3479f to 0.3000f, 0.3417f to 0.3130f, 0.3417f to 0.3173f, 0.3448f to 0.3195f, 0.3509f to 0.3195f, 0.3570f to 0.3173f, 0.3632f to 0.3130f, 0.3693f to 0.3065f),
+            arrayOf(0.3723f to 0.3000f, 0.3662f to 0.3130f, 0.3662f to 0.3173f, 0.3693f to 0.3195f, 0.3723f to 0.3195f, 0.3785f to 0.3173f, 0.3815f to 0.3151f, 0.3877f to 0.3087f),
+            arrayOf(0.3877f to 0.3087f, 0.3938f to 0.3022f, 0.4030f to 0.2913f, 0.4060f to 0.2870f, 0.4091f to 0.2805f, 0.4091f to 0.2762f, 0.4060f to 0.2740f, 0.3999f to 0.2762f, 0.3968f to 0.2805f, 0.3938f to 0.2892f, 0.3907f to 0.3043f, 0.3907f to 0.3173f, 0.3938f to 0.3195f, 0.3968f to 0.3195f, 0.4030f to 0.3173f, 0.4060f to 0.3151f, 0.4121f to 0.3087f),
+            arrayOf(0.4611f to 0.3087f, 0.4733f to 0.2978f, 0.4795f to 0.2913f, 0.4825f to 0.2870f, 0.4856f to 0.2805f, 0.4856f to 0.2762f, 0.4825f to 0.2740f, 0.4764f to 0.2762f, 0.4733f to 0.2805f, 0.4672f to 0.2978f, 0.4580f to 0.3173f, 0.4489f to 0.3325f, 0.4458f to 0.3389f, 0.4458f to 0.3433f, 0.4489f to 0.3454f, 0.4550f to 0.3433f, 0.4580f to 0.3368f, 0.4611f to 0.3173f, 0.4642f to 0.3195f, 0.4703f to 0.3195f, 0.4764f to 0.3173f, 0.4795f to 0.3151f, 0.4856f to 0.3087f),
+            arrayOf(0.4886f to 0.3151f, 0.4948f to 0.3130f, 0.4978f to 0.3108f, 0.5009f to 0.3065f, 0.5009f to 0.3022f, 0.4978f to 0.3000f, 0.4948f to 0.3000f, 0.4886f to 0.3022f, 0.4856f to 0.3065f, 0.4856f to 0.3130f, 0.4886f to 0.3173f, 0.4948f to 0.3195f, 0.5009f to 0.3195f, 0.5070f to 0.3173f, 0.5101f to 0.3151f, 0.5162f to 0.3087f),
+            arrayOf(0.5162f to 0.3087f, 0.5223f to 0.3022f, 0.5254f to 0.2978f, 0.5254f to 0.3022f, 0.5345f to 0.3022f, 0.5376f to 0.3043f, 0.5376f to 0.3087f, 0.5345f to 0.3151f, 0.5345f to 0.3173f, 0.5376f to 0.3195f, 0.5407f to 0.3195f, 0.5468f to 0.3173f, 0.5498f to 0.3151f, 0.5560f to 0.3087f),
+            arrayOf(0.5651f to 0.2892f, 0.5651f to 0.2913f, 0.5682f to 0.2913f, 0.5682f to 0.2892f, 0.5651f to 0.2892f),
+            arrayOf(0.5560f to 0.3087f, 0.5621f to 0.3000f, 0.5560f to 0.3130f, 0.5560f to 0.3173f, 0.5590f to 0.3195f, 0.5621f to 0.3195f, 0.5682f to 0.3173f, 0.5713f to 0.3151f, 0.5774f to 0.3087f),
+            arrayOf(0.5988f to 0.3043f, 0.5988f to 0.3022f, 0.5957f to 0.3000f, 0.5896f to 0.3000f, 0.5835f to 0.3022f, 0.5804f to 0.3043f, 0.5774f to 0.3087f, 0.5774f to 0.3130f, 0.5804f to 0.3173f, 0.5866f to 0.3195f, 0.5957f to 0.3195f, 0.6049f to 0.3151f, 0.6110f to 0.3087f),
+            arrayOf(0.6202f to 0.2892f, 0.6202f to 0.2913f, 0.6233f to 0.2913f, 0.6233f to 0.2892f, 0.6202f to 0.2892f),
+            arrayOf(0.6110f to 0.3087f, 0.6172f to 0.3000f, 0.6110f to 0.3130f, 0.6110f to 0.3173f, 0.6141f to 0.3195f, 0.6172f to 0.3195f, 0.6233f to 0.3173f, 0.6263f to 0.3151f, 0.6325f to 0.3087f),
+            arrayOf(0.6325f to 0.3087f, 0.6386f to 0.3022f, 0.6447f to 0.2935f),
+            arrayOf(0.6539f to 0.2740f, 0.6355f to 0.3130f, 0.6355f to 0.3173f, 0.6386f to 0.3195f, 0.6447f to 0.3195f, 0.6508f to 0.3173f, 0.6539f to 0.3151f, 0.6600f to 0.3087f),
+            arrayOf(0.6355f to 0.2913f, 0.6569f to 0.2913f),
+            arrayOf(0.1239f to 0.4256f, 0.1213f to 0.4219f, 0.1160f to 0.4200f, 0.1106f to 0.4200f, 0.1053f to 0.4219f, 0.1027f to 0.4238f, 0.1000f to 0.4275f, 0.1000f to 0.4313f, 0.1027f to 0.4351f, 0.1080f to 0.4369f, 0.1133f to 0.4369f, 0.1186f to 0.4351f, 0.1213f to 0.4313f, 0.1373f to 0.3974f),
+            arrayOf(0.1266f to 0.4200f, 0.1239f to 0.4294f, 0.1239f to 0.4351f, 0.1266f to 0.4369f, 0.1293f to 0.4369f, 0.1346f to 0.4351f, 0.1373f to 0.4332f, 0.1426f to 0.4275f),
+            arrayOf(0.1426f to 0.4275f, 0.1479f to 0.4200f, 0.1426f to 0.4313f, 0.1426f to 0.4351f, 0.1452f to 0.4369f, 0.1506f to 0.4369f, 0.1559f to 0.4351f, 0.1612f to 0.4313f, 0.1665f to 0.4256f),
+            arrayOf(0.1692f to 0.4200f, 0.1639f to 0.4313f, 0.1639f to 0.4351f, 0.1665f to 0.4369f, 0.1692f to 0.4369f, 0.1745f to 0.4351f, 0.1772f to 0.4332f, 0.1825f to 0.4275f),
+            arrayOf(0.1825f to 0.4275f, 0.1878f to 0.4219f, 0.1931f to 0.4200f, 0.1958f to 0.4219f, 0.1958f to 0.4238f, 0.1931f to 0.4313f, 0.1905f to 0.4369f),
+            arrayOf(0.1931f to 0.4313f, 0.1958f to 0.4275f, 0.2011f to 0.4219f, 0.2064f to 0.4200f, 0.2118f to 0.4200f, 0.2144f to 0.4219f, 0.2144f to 0.4238f, 0.2118f to 0.4313f, 0.2091f to 0.4369f),
+            arrayOf(0.2118f to 0.4313f, 0.2144f to 0.4275f, 0.2197f to 0.4219f, 0.2251f to 0.4200f, 0.2304f to 0.4200f, 0.2330f to 0.4219f, 0.2330f to 0.4256f, 0.2304f to 0.4313f, 0.2304f to 0.4351f, 0.2330f to 0.4369f, 0.2357f to 0.4369f, 0.2410f to 0.4351f, 0.2437f to 0.4332f, 0.2490f to 0.4275f),
+            arrayOf(0.2570f to 0.4106f, 0.2570f to 0.4125f, 0.2597f to 0.4125f, 0.2597f to 0.4106f, 0.2570f to 0.4106f),
+            arrayOf(0.2490f to 0.4275f, 0.2543f to 0.4200f, 0.2490f to 0.4313f, 0.2490f to 0.4351f, 0.2517f to 0.4369f, 0.2543f to 0.4369f, 0.2597f to 0.4351f, 0.2623f to 0.4332f, 0.2676f to 0.4275f),
+            arrayOf(0.2676f to 0.4275f, 0.2730f to 0.4219f, 0.2783f to 0.4200f, 0.2809f to 0.4219f, 0.2809f to 0.4238f, 0.2783f to 0.4313f, 0.2756f to 0.4369f),
+            arrayOf(0.2783f to 0.4313f, 0.2809f to 0.4275f, 0.2863f to 0.4219f, 0.2916f to 0.4200f, 0.2969f to 0.4200f, 0.2996f to 0.4219f, 0.2996f to 0.4256f, 0.2969f to 0.4313f, 0.2969f to 0.4351f, 0.2996f to 0.4369f, 0.3022f to 0.4369f, 0.3076f to 0.4351f, 0.3102f to 0.4332f, 0.3155f to 0.4275f),
+            arrayOf(0.3235f to 0.4106f, 0.3235f to 0.4125f, 0.3262f to 0.4125f, 0.3262f to 0.4106f, 0.3235f to 0.4106f),
+            arrayOf(0.3155f to 0.4275f, 0.3209f to 0.4200f, 0.3155f to 0.4313f, 0.3155f to 0.4351f, 0.3182f to 0.4369f, 0.3209f to 0.4369f, 0.3262f to 0.4351f, 0.3288f to 0.4332f, 0.3342f to 0.4275f),
+            arrayOf(0.3528f to 0.4238f, 0.3528f to 0.4219f, 0.3501f to 0.4200f, 0.3448f to 0.4200f, 0.3395f to 0.4219f, 0.3368f to 0.4238f, 0.3342f to 0.4275f, 0.3342f to 0.4313f, 0.3368f to 0.4351f, 0.3421f to 0.4369f, 0.3501f to 0.4369f, 0.3581f to 0.4332f, 0.3634f to 0.4275f),
+            arrayOf(0.3874f to 0.4256f, 0.3847f to 0.4219f, 0.3794f to 0.4200f, 0.3741f to 0.4200f, 0.3688f to 0.4219f, 0.3661f to 0.4238f, 0.3634f to 0.4275f, 0.3634f to 0.4313f, 0.3661f to 0.4351f, 0.3714f to 0.4369f, 0.3767f to 0.4369f, 0.3821f to 0.4351f, 0.3847f to 0.4313f, 0.3900f to 0.4200f, 0.3874f to 0.4294f, 0.3874f to 0.4351f, 0.3900f to 0.4369f, 0.3927f to 0.4369f, 0.3980f to 0.4351f, 0.4007f to 0.4332f, 0.4060f to 0.4275f),
+            arrayOf(0.4140f to 0.4369f, 0.4113f to 0.4351f, 0.4140f to 0.4332f, 0.4167f to 0.4351f, 0.4167f to 0.4369f, 0.4140f to 0.4407f, 0.4087f to 0.4445f),
+            arrayOf(0.4779f to 0.4275f, 0.4832f to 0.4219f, 0.4912f to 0.4125f, 0.4938f to 0.4087f, 0.4965f to 0.4031f, 0.4965f to 0.3993f, 0.4938f to 0.3974f, 0.4885f to 0.3993f, 0.4858f to 0.4031f, 0.4832f to 0.4106f, 0.4805f to 0.4238f, 0.4805f to 0.4351f, 0.4832f to 0.4369f, 0.4858f to 0.4369f, 0.4912f to 0.4351f, 0.4938f to 0.4332f, 0.4991f to 0.4275f),
+            arrayOf(0.5231f to 0.4256f, 0.5204f to 0.4219f, 0.5151f to 0.4200f, 0.5098f to 0.4200f, 0.5045f to 0.4219f, 0.5018f to 0.4238f, 0.4991f to 0.4275f, 0.4991f to 0.4313f, 0.5018f to 0.4351f, 0.5071f to 0.4369f, 0.5124f to 0.4369f, 0.5178f to 0.4351f, 0.5204f to 0.4313f, 0.5258f to 0.4200f, 0.5231f to 0.4294f, 0.5231f to 0.4351f, 0.5258f to 0.4369f, 0.5284f to 0.4369f, 0.5337f to 0.4351f, 0.5364f to 0.4332f, 0.5417f to 0.4275f),
+            arrayOf(0.6162f to 0.4049f, 0.6029f to 0.4369f),
+            arrayOf(0.6215f to 0.3974f, 0.6056f to 0.4369f),
+            arrayOf(0.6215f to 0.3974f, 0.6136f to 0.4031f, 0.6056f to 0.4068f, 0.6003f to 0.4087f),
+            arrayOf(0.6189f to 0.4031f, 0.6082f to 0.4068f, 0.6003f to 0.4087f),
+            arrayOf(0.6721f to 0.4049f, 0.6588f to 0.4369f),
+            arrayOf(0.6774f to 0.3974f, 0.6615f to 0.4369f),
+            arrayOf(0.6774f to 0.3974f, 0.6694f to 0.4031f, 0.6615f to 0.4068f, 0.6561f to 0.4087f),
+            arrayOf(0.6748f to 0.4031f, 0.6641f to 0.4068f, 0.6561f to 0.4087f),
+            arrayOf(0.7173f to 0.3974f, 0.7147f to 0.3993f, 0.7094f to 0.4219f),
+            arrayOf(0.7173f to 0.3993f, 0.7094f to 0.4219f),
+            arrayOf(0.7173f to 0.3974f, 0.7200f to 0.3993f, 0.7094f to 0.4219f),
+            arrayOf(0.7040f to 0.4332f, 0.7014f to 0.4351f, 0.7040f to 0.4369f, 0.7067f to 0.4351f, 0.7040f to 0.4332f))) pen(sheet, *line)
+        picture("demo-tablet-side")
+    }
     // endregion
 
     @Test fun `the whole app changes to English`() {

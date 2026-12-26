@@ -94,7 +94,7 @@ class OpenBook(val id: String, val content: BookContent, private val words: Map<
 
     private companion object {
         val LONG = ChunkSize(800)
-        val SHORT = ChunkSize(max = 500, target = 260, opening = 100, sentencePause = Narrator.SENTENCE_PAUSE)
+        val SHORT = ChunkSize(max = 400, target = 140, opening = 90, sentencePause = Narrator.SENTENCE_PAUSE)
     }
 }
 

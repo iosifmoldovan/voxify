@@ -54,7 +54,8 @@ class RomanianSounds private constructor(
                 else -> close(",")
             }
         }
-        end(".")
+        // A piece of a long sentence must not sound finished.
+        end(if (text.trimEnd().lastOrNull()?.let { it in ",;:" } == true) "," else ".")
         return out
     }
 

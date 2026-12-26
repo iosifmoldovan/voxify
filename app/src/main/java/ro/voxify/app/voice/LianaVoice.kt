@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
+import android.os.SystemClock
 import java.io.IOException
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
@@ -31,6 +32,8 @@ class Spoken(val wav: ByteArray, val endsMs: List<Long>)
 interface SentenceVoice {
     /** False while its files are not on the phone. */
     val isReady: Boolean
+    /** True when the phone needs longer to make the sound than to play it, so that silences are to be expected. */
+    val isSlow: Boolean get() = false
     /** Each part is the text of a sentence and the milliseconds of silence after it. */
     suspend fun speak(parts: List<Pair<String, Int>>): Spoken
 }
@@ -48,11 +51,17 @@ class LianaVoice(private val model: LianaModel, private val scope: CoroutineScop
 
     override val isReady get() = model.isReady
 
+    /** Time spent for each second of sound, evened out over the last passages. */
+    @Volatile private var effort = 0f
+    private var passages = 0
+    override val isSlow get() = passages >= 4 && effort > 0.95f
+
     override suspend fun speak(parts: List<Pair<String, Int>>): Spoken = turn.withLock {
         rest?.cancel()
         try {
             withContext(Dispatchers.Default) {
                 val voice = engine ?: load().also { engine = it }
+                val from = SystemClock.elapsedRealtime()
                 val said = ArrayList<FloatArray>()
                 val ends = ArrayList<Long>()
                 var samples = 0L
@@ -68,6 +77,10 @@ class LianaVoice(private val model: LianaModel, private val scope: CoroutineScop
                 }
                 // A passage of signs alone still has to last a moment for the player.
                 if (samples == 0L) silence(50)
+                else {
+                    val now = (SystemClock.elapsedRealtime() - from).toFloat() * voice.how.hz / (samples * 1000)
+                    effort = if (passages++ == 0) now else effort * 0.7f + now * 0.3f
+                }
                 Spoken(AudioBytes.wav(even(said, samples.toInt()), voice.how.hz), ends)
             }
         } catch (e: OrtException) {
@@ -88,6 +101,8 @@ class LianaVoice(private val model: LianaModel, private val scope: CoroutineScop
             // Sentences differ in length, so memory kept for the longest one would never be given back.
             o.setMemoryPatternOptimization(false)
             o.addConfigEntry("session.intra_op.allow_spinning", "0")
+            // Small shares of the work, because the cores of a phone are not equally fast.
+            o.addConfigEntry("session.dynamic_block_base", "4")
             OrtEnvironment.getEnvironment().createSession(model.voice.path, o)
         }
         return Engine(session, how)
@@ -143,7 +158,8 @@ class LianaVoice(private val model: LianaModel, private val scope: CoroutineScop
 
     private companion object {
         const val BREATH_MS = 200
-        const val GAIN = 1f
+        /** The voice was recorded softly; this brings it near the others. */
+        const val GAIN = 1.5f
         /** Longer than the player can go on from what is already made. */
         const val IDLE_MS = 5 * 60_000L
     }

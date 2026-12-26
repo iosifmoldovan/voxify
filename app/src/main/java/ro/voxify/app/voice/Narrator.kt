@@ -118,7 +118,10 @@ class Narrator(
                             keep(File(rolling, lianaKey(chunk)), AudioBytes.wavWithPause(said.wav, chunk.pauseMs), "wav", natural = false, said.endsMs)
                         }
                     }
-                }.also { lianaProblem.value = null }
+                }.also {
+                    lianaProblem.value = if (!voice.isSlow) null
+                        else tr("Telefonul pregătește vocea Liana mai încet decât o citește, așa că pot apărea pauze.", "This phone makes the Liana voice more slowly than it reads, so there may be silences.")
+                }
             } catch (e: IOException) {
                 tr("Vocea Liana nu a putut citi. Continui cu vocea telefonului.", "The Liana voice could not read. Using the phone's voice.")
             }

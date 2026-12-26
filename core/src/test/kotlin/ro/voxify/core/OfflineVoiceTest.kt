@@ -38,6 +38,7 @@ class OfflineVoiceTest {
         assertTrue(sounds("Când a venit, ploua.").single().contains(", "))
         assertEquals(1, sounds("Stătea… și privea.").size)
         assertEquals(1, sounds("— Bună, spuse el — și plecă.").size)
+        assertTrue(sounds("Când a venit acasă,").single().endsWith(","))
         assertEquals(emptyList<String>(), sounds("* * *"))
         assertEquals(emptyList<String>(), sounds(""))
     }

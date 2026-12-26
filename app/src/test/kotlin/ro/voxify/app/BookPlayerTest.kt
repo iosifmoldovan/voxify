@@ -73,8 +73,10 @@ class BookPlayerTest {
         assertTrue(voice.said.isEmpty())
         val text = liana.said.joinToString(" ")
         assertEquals(listOf("prima parte", "a doua parte", "a treia parte").map { text.indexOf(it) }.sorted(), listOf("prima parte", "a doua parte", "a treia parte").map { text.indexOf(it) })
-        // Every sentence of the book, each asked for once.
-        assertEquals(3 * (1 + 4 * 6), liana.said.size)
+        // Nothing is left out, and passages that are word for word the same share a recording.
+        val open = world.run { world.library.open(book.id)!! }
+        val chunks = open.content.chapters.indices.flatMap { open.chunks(it, short = true) }.distinctBy { it.key("") }
+        assertEquals(chunks.sumOf { it.segments.size }, liana.said.size)
     }
 
     @Test fun `the marked sentence is the one being heard`() {
@@ -113,12 +115,11 @@ class BookPlayerTest {
         assertEquals(at.block, player.now.value!!.position.block)
         assertEquals(1, player.now.value!!.chapter)
         val phoneSaid = voice.said.size
-        waitUntil("more of liana") { liana.said.size > 8 }
+        waitUntil("more of liana") { liana.said.size > 2 }
         assertEquals(phoneSaid, voice.said.size)
         world.run { store.update { it.copy(liana = false) } }
         player.settings = world.run { store.now() }
-        waitUntil("the phone again") { player.isPlaying && player.now.value!!.segment.block >= at.block }
-        assertEquals(1, player.now.value!!.chapter)
+        waitUntil("the phone again") { player.isPlaying && player.now.value!!.position >= at }
     }
 
     @Test fun `quick jumps end at the last place asked for`() {

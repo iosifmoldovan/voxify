@@ -10,7 +10,7 @@ The interface is in Romanian and English: the same as the phone, or chosen in Se
 - **Pages of paper**: photographed with the scanner of Google Play services, they become a book with recognised text.
 - **Audiobooks**: imports MP3, M4B, M4A and other recordings. Files of one album become one book; chapter marks inside a file are read. They can be made louder, and long silences shortened.
 - **Clean text**: page numbers, running headers, footnotes, contents, imprint and bibliography are recognised and not read aloud. Every skipped passage is listed in the app and can be put back.
-- **Listening**: natural Google voices (Chirp 3 HD), which can be compared on a passage of the book, or the phone's own voice, own pronunciations for names, chapters, a speed for each book, skips of 10, 15 or 30 seconds, a sleep timer that can be extended and helps to find the place again, lock screen and headset controls, and a car mode with only big buttons. After a pause the voice starts a little earlier, and after a jump there is a way back. Chapters can be recorded in advance for use without internet.
+- **Listening**: natural Google voices (Chirp 3 HD), Liana HD, a free neural voice for Romanian that works without internet, or the phone's own voice; all can be compared on a passage of the book. There are your own pronunciations for names, chapters, a speed for each book, skips of 10, 15 or 30 seconds, a sleep timer that can be extended and helps to find the place again, lock screen and headset controls, and a car mode with only big buttons. After a pause the voice starts a little earlier, and after a jump there is a way back. Chapters can be recorded in advance for use without internet.
 - **Reading**: scrolled or in pages that are turned, two at a time on wide screens; fonts, sizes and paper colours. The original pages of a PDF open one at a time, turned with a swipe or a touch at the edge, or as one long roll; they can be shown on white, sepia or dark paper and without their white margins, with the sentence being spoken marked on them. Mistakes in the text can be corrected.
 - **Highlights and notes**: any words, chosen with a finger or drawn over with a pen, as marker, underline or strikethrough, in six colours that can be named, with notes and tags. The same highlight shows in the text and on the PDF page. A copied quote carries its author, title and printed page. Export to Word, Markdown, or a copy of the PDF with everything on it.
 - **Handwriting**: pen, pencil and marker that feel the pressure, erasers for whole strokes or parts, straightened shapes, a ruler, lasso, pictures and typed text, on PDF pages and in notebooks with blank, lined, squared or dotted sheets. The pen writes while the hand rests and a finger moves the page. Clippings from a book keep the way back to their place, and strokes remember what the voice was reading. Handwriting can be searched and turned into text on the device, after one download.
@@ -65,6 +65,16 @@ The app works at once with the phone's voice. For the natural voice, create a Go
 
 Google bills per character after a free monthly amount ([pricing](https://cloud.google.com/text-to-speech/pricing)). The app counts characters and stops at the monthly limit set in Settings; each passage is recorded once and kept with the book.
 
+## The offline voice
+
+Liana HD is [Liana High](https://huggingface.co/eduardem/piper-liana-romanian), a Piper voice for Romanian. Its two files (114 MB) are not part of the app: they are downloaded from Hugging Face when the reader asks for them, from one fixed version, checked by SHA-256, and kept in `files/voices/liana-high` until they are deleted in Settings. An interrupted download goes on from where it stopped. After that nothing is sent or fetched.
+
+- `RomanianSounds` in `core` turns text into the sounds the voice was trained on. Romanian spelling gives nearly everything except the stress, which comes from tables in `core/src/main/resources`; [`tools/pronunciation`](tools/pronunciation/README.md) says how they were made.
+- `LianaVoice` runs the model with ONNX Runtime, sentence by sentence, so the player knows exactly when each one ends. The model is loaded once and leaves memory after five quiet minutes.
+- If it cannot read, the phone's voice goes on. The app never changes to a paid voice by itself.
+
+**Licence: CC BY-NC 4.0, for non-commercial use only.** A paid app, a subscription or advertisements need the permission of its author. See [`licenses/Liana.txt`](licenses/Liana.txt).
+
 ## AI accounts
 
 The app has no AI key of its own. Keys and tokens are encrypted on the phone and are not included in backups. Signing in with ChatGPT follows OpenAI's [sign-in for open-source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source); before publishing the app to others, check with OpenAI that it may use it. Claude subscriptions cannot be used by other apps, so there Voxify takes an API key or hands the question to the Claude app.
@@ -72,8 +82,8 @@ The app has no AI key of its own. Keys and tokens are encrypted on the phone and
 ## Structure
 
 - `core`: plain Kotlin with no Android code. Book parsing, text clean-up, what to say and how, and the reading plan. Kept separate so that an iPhone version could reuse it.
-- `app`: the Android app. `data` (storage, import), `voice` (Google and phone voices), `ai` (accounts and answers), `player` (playback), `work` (downloads, reminder), `ui` (Compose screens).
+- `app`: the Android app. `data` (storage, import), `voice` (Google, offline and phone voices), `ai` (accounts and answers), `player` (playback), `work` (downloads, reminder), `ui` (Compose screens).
 
 Texts of the interface are written as `tr("română", "English")`, so that no language can be left out.
 
-Fonts and their licences are in `licenses`.
+Licences of the fonts, the offline voice and what it runs on are in `licenses`.

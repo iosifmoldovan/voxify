@@ -1,0 +1,11 @@
+Liana High (ro_RO-liana-high), a Romanian voice for Piper
+Published by eduardem: https://huggingface.co/eduardem/piper-liana-romanian
+Version acfc14ae87bb4c124947f0cb7ee0023ffceb0005, used unchanged. Voxify shows it as "Liana HD".
+
+Licensed under Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0):
+https://creativecommons.org/licenses/by-nc/4.0/
+
+- Attribution: the name of the voice, its publisher, the licence and a link are shown in Settings. Keep them there.
+- NonCommercial: not in a paid app, behind a subscription, or beside advertisements, unless its author agrees.
+
+The voice is not part of the app or of this repository. It is downloaded by the reader.

@@ -15,6 +15,6 @@ print(len(freq),len(rol),sum(w in rol for w in freq), 'multi-stress',sum(len({k[
 words=[w for w in sorted(freq,key=freq.get,reverse=True) if w in rol]
 out={}
 for w in words: out[w]="".join(e.phonemize("ro","casa "+w+" casa.")[0])
-json.dump(out,open('esp.json','w'),ensure_ascii=False); json.dump({w:[list(k) for k in rol[w]] for w in rol},open('rol.json','w'),ensure_ascii=False); json.dump(freq,open('freq.json','w'),ensure_ascii=False)
+json.dump(out,open('ref.json','w'),ensure_ascii=False); json.dump({w:[list(k) for k in rol[w]] for w in rol},open('rol.json','w'),ensure_ascii=False); json.dump(freq,open('freq.json','w'),ensure_ascii=False)
 print(len(words)); 
 for w in words[:260]: print(w,out[w][7:-7],end=' | ')

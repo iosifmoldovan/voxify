@@ -9,6 +9,7 @@ def test(n,opt=None,label=''):
             ids=[1,0]+[i for c in p if c in m for i in (m[c],0)]+[2]; t=time.time()
             r=s.run(None,{'input':np.array([ids],np.int64),'input_lengths':np.array([len(ids)],np.int64),'scales':np.array([.667,1,.8],np.float32)})[0]; w+=time.time()-t; d+=r.size/22050
     print('BENCH',label,'threads',n,'load %.2f RTF %.3f'%(l,w/d),flush=True)
-for n in (1,2,4): test(n)
-test(4,{'mlas.enable_gemm_fastmath_arm64_bfloat16':'1'},'bf16')
-test(4,{'session.set_denormal_as_zero':'1'},'denormal')
+
+
+
+for n in (2,2): test(n); test(n,{'session.dynamic_block_base':'4'},'dynamic')

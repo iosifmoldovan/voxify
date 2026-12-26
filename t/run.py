@@ -29,7 +29,7 @@ for kind in ('mine','espeak'):
             peaks.append(float(abs(a).max())); rms.append(float(np.sqrt((a**2).mean())))
             loud=np.where(abs(a)>.01)[0]; lead.append(loud[0]/hz); tail.append((len(a)-loud[-1])/hz)
             if rep==0: allx+=[a,np.zeros(int(.2*hz))]
-            sf.write('t.wav',a,hz); seg,_=w.transcribe('t.wav',language='ro',beam_size=1); h=' '.join(g.text for g in seg)
+            from scipy.signal import resample_poly; seg,_=w.transcribe(resample_poly(a,320,441).astype('float32'),language='ro',beam_size=1); h=' '.join(g.text for g in seg)
             e=wer(W(x['text']),W(h)); err+=e; n+=len(W(x['text']))
             if e: print(kind,k,rep,e,h)
     print('RESULT',kind,'WER %.2f%%'%(100*err/n),'RTF %.3f'%(tim/dur),'chars/s %.1f'%(ch/dur),'peak %.2f..%.2f'%(min(peaks),max(peaks)),'rms %.3f..%.3f'%(min(rms),max(rms)),'lead %.3f tail %.3f'%(np.mean(lead),np.mean(tail)))

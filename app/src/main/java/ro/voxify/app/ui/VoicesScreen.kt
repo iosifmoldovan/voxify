@@ -51,8 +51,10 @@ import ro.voxify.app.data.OpenBook
 import ro.voxify.app.data.Settings
 import ro.voxify.app.tr
 import ro.voxify.app.voice.CloudException
+import ro.voxify.app.voice.HdVoice
 import ro.voxify.app.voice.ModelStatus
 import ro.voxify.app.voice.Narrator
+import ro.voxify.app.voice.Speaker
 import ro.voxify.app.voice.naturalVoices
 import ro.voxify.core.Lang
 import ro.voxify.core.Position
@@ -80,7 +82,7 @@ fun VoicesScreen(bookId: String?, nav: NavHostController, settings: Settings) {
     var playing by remember { mutableStateOf<String?>(null) }
     var preparing by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
-    val liana = lianaStatus()
+    val hd = HdVoice.entries.associateWith { hdStatus(it) }
     val passage by produceState<Passage?>(null, bookId) {
         val book = (if (bookId != null) app.db.books().get(bookId) else app.db.books().lastOpened())?.takeIf { it.hasText }
         val open = book?.let { b -> try { app.library.open(b.id) } catch (_: IOException) { null } }
@@ -133,19 +135,22 @@ fun VoicesScreen(bookId: String?, nav: NavHostController, settings: Settings) {
                 }
             }
             item {
-                VoiceRow(tr("Vocea telefonului", "Phone voice"), !settings.naturalVoice && !settings.liana, playing == PHONE, preparing == PHONE, { play(PHONE, null) }) {
-                    app.scope.launch { app.settings.update { it.copy(naturalVoice = false, liana = false) } }
+                VoiceRow(tr("Vocea telefonului", "Phone voice"), !settings.naturalVoice && !settings.hdVoices, playing == PHONE, preparing == PHONE, { play(PHONE, null) }) {
+                    app.scope.launch { app.settings.update { it.copy(naturalVoice = false, hdVoices = false) } }
                 }
             }
-            if (passage?.lang == Lang.RO) item {
-                val reads = !settings.naturalVoice && settings.liana
-                if (liana == ModelStatus.Ready) VoiceRow("$LIANA_NAME · " + tr("femeie", "woman"), reads, playing == Narrator.LIANA, preparing == Narrator.LIANA, { play(Narrator.LIANA, Narrator.LIANA) }) {
-                    app.scope.launch { app.settings.update { it.copy(naturalVoice = false, liana = true) } }
-                } else Column {
-                    Text(LIANA_NAME, Modifier.padding(top = 14.dp), style = MaterialTheme.typography.bodyLarge)
-                    Text(lianaText, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    LianaPanel(liana, reads, null)
-                    HorizontalDivider(Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            val voice = passage?.let { HdVoice.of(it.lang) }
+            if (voice != null && hd[voice] != ModelStatus.Ready) item {
+                Column(Modifier.padding(vertical = 14.dp)) { HdVoicePanel(voice, hd[voice], settings, null) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            } else if (voice == HdVoice.LIANA) item {
+                VoiceRow("${voice.label} · " + tr("femeie", "woman"), settings.readsHd, playing == Narrator.HD, preparing == Narrator.HD, { play(Narrator.HD, Narrator.HD) }) {
+                    app.scope.launch { app.settings.update { it.copy(naturalVoice = false, hdVoices = true) } }
+                }
+            } else if (voice == HdVoice.KOKORO) items(Speaker.entries, key = { it.id }) { who ->
+                val id = Narrator.HD + who.id
+                VoiceRow("${voice.label} · ${who.label}, ${who.about}", settings.readsHd && settings.speaker == who.id, playing == id, preparing == id, { play(id, id) }) {
+                    app.scope.launch { app.settings.update { it.copy(naturalVoice = false, hdVoices = true, speaker = who.id) } }
                 }
             }
             if (!settings.hasGoogleKey) item { Text(tr("Pentru vocile Google adaugă întâi cheia în Setări.", "For the Google voices, add your key in Settings first."), Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }

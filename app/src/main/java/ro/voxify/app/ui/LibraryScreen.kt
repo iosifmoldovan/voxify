@@ -1,10 +1,14 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 package ro.voxify.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,17 +29,22 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -43,6 +53,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +62,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -61,7 +73,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -72,10 +87,13 @@ import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.BookSort
 import ro.voxify.app.data.Collection
+import ro.voxify.app.data.CollectionBook
+import ro.voxify.app.data.Grouping
 import ro.voxify.app.data.ImportProgress
 import ro.voxify.app.data.Settings
 import ro.voxify.app.tr
 import ro.voxify.core.Authors
+import ro.voxify.core.Lang
 import ro.voxify.core.ShelfText
 
 private enum class Shelf(private val ro: String, private val en: String) {
@@ -107,7 +125,16 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
     var shelf by rememberSaveable { mutableStateOf(Shelf.ALL) }
     var collectionId by rememberSaveable { mutableStateOf<Long?>(null) }
     var author by rememberSaveable { mutableStateOf<String?>(null) }
+    var language by rememberSaveable { mutableStateOf<Lang?>(null) }
     var editing by remember { mutableStateOf<Collection?>(null) }
+    var categories by rememberSaveable { mutableStateOf(false) }
+    /** Books being chosen, to be put in a category together; null while nothing is being chosen. */
+    var picked by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    /** The category they go to, if it is known already. */
+    var target by rememberSaveable { mutableStateOf<Long?>(null) }
+    var moving by rememberSaveable { mutableStateOf(false) }
+    val message = LocalMessage.current
+    BackHandler(picked != null) { picked = null; target = null }
     var menu by remember { mutableStateOf(false) }
     var authors by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -120,16 +147,25 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
     val collection = collections.firstOrNull { it.id == collectionId }
     val chosen = remember(collection, inCollections) { collection?.let { c -> inCollections.filter { it.collectionId == c.id }.map { it.bookId }.toSet() } }
     val byAuthor = author?.takeIf { a -> all.any { it.isBy(a) } }
-    val shown = all.filter { it.on(shelf) && (chosen == null || it.id in chosen) && (byAuthor == null || it.isBy(byAuthor)) && matches(it, query) }.sortedWith(settings.sort.order())
+    val languages = remember(all) { all.filter { it.hasText && !it.isAudio }.map { it.lang }.toSet() }
+    val inLanguage = language?.takeIf { languages.size > 1 && it in languages }
+    val shown = all.filter { (inLanguage == null || it.lang == inLanguage) && it.on(shelf) && (chosen == null || it.id in chosen) && (byAuthor == null || it.isBy(byAuthor)) && matches(it, query) }.sortedWith(settings.sort.order())
 
+    val groups = remember(shown, settings.grouping, collections, inCollections, inLanguage, chosen, byAuthor, query) {
+        if (query.isNotBlank()) listOf(BookGroup("", null, shown)) else grouped(shown, settings.grouping.takeIf { chosen == null && byAuthor == null } ?: Grouping.NONE, collections, inCollections, apart = inLanguage == null && languages.size > 1)
+    }
+    fun tap(book: Book) { picked?.let { now -> picked = if (book.id in now) now - book.id else now + book.id } ?: nav.navigate("book/${book.id}") }
+
+    Box(Modifier.fillMaxSize()) {
     LazyVerticalGrid(
         GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + if (picked != null) 104.dp else 24.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         fun full(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
         full {
             ScreenTitle(tr("Bibliotecă", "Library")) {
+                if (all.isNotEmpty()) IconButton({ categories = true }) { Icon(Icons.Rounded.CreateNewFolder, tr("Categorii", "Categories")) }
                 IconButton(photograph) { Icon(Icons.Rounded.PhotoCamera, tr("Fotografiază pagini", "Photograph pages")) }
                 if (all.isNotEmpty()) AddButton(add)
             }
@@ -151,8 +187,15 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
                             sorts.forEach { (sort, label) ->
                                 DropdownMenuItem({ Text(label) }, { menu = false; app.scope.launch { app.settings.update { it.copy(sort = sort) } } }, trailingIcon = { if (sort == settings.sort) Icon(Icons.Rounded.Check, tr("Aleasă", "Chosen")) })
                             }
+                            HorizontalDivider()
+                            groupings.forEach { (grouping, label) ->
+                                DropdownMenuItem({ Text(label) }, { menu = false; app.scope.launch { app.settings.update { it.copy(grouping = grouping) } } }, trailingIcon = { if (grouping == settings.grouping) Icon(Icons.Rounded.Check, tr("Aleasă", "Chosen")) })
+                            }
                         }
                     }
+                }
+                if (languages.size > 1) items(listOf(Lang.RO, Lang.EN), key = { "l$it" }) { l ->
+                    FilterChip(inLanguage == l, { language = if (inLanguage == l) null else l }, { Text("${languageName(l)} · ${all.count { it.lang == l }}") })
                 }
                 if (byAuthor != null) item { FilterChip(true, { author = null }, { Text(authorNames(all)[byAuthor]?.first ?: tr("Fără autor", "No author")) }, trailingIcon = { Icon(Icons.Rounded.Close, tr("Arată toți autorii", "Show all authors"), Modifier.size(18.dp)) }) }
                 else if (authorNames(all).let { it.size > 1 || it.isNotEmpty() && all.any { b -> b.isBy(NO_AUTHOR) } }) item { FilterChip(false, { authors = true }, { Text(tr("Autor", "Author")) }) }
@@ -162,22 +205,93 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
                 items(collections, key = { "c${it.id}" }) { c ->
                     FilterChip(
                         c.id == collection?.id, { shelf = Shelf.ALL; collectionId = if (c.id == collectionId) null else c.id }, { Text(c.name) },
-                        trailingIcon = { if (c.id == collection?.id) Icon(Icons.Rounded.Edit, tr("Editează colecția", "Edit the collection"), Modifier.size(18.dp).clickable { editing = c }) },
+                        trailingIcon = { if (c.id == collection?.id) Icon(Icons.Rounded.Edit, tr("Editează categoria", "Edit the category"), Modifier.size(18.dp).clickable { editing = c }) },
                     )
                 }
             }
         }
-        if (shown.isEmpty() && found == null) full { Text(if (query.isNotBlank()) tr("Nicio carte nu se potrivește căutării.", "No books match your search.") else if (chosen != null) tr("Colecția e goală. Pune cărți în ea din meniul fiecărei cărți.", "This collection is empty. Add books to it from each book's menu.") else tr("Nicio carte aici deocamdată.", "No books here yet."), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(shown, key = { it.id }) { book ->
-            BookTile(book) { nav.navigate("book/${book.id}") }
+        if (shown.isEmpty() && found == null) full { Text(if (query.isNotBlank()) tr("Nicio carte nu se potrivește căutării.", "No books match your search.") else if (chosen != null) tr("Categoria e goală. Ține apăsat pe o carte ca să alegi cărțile care merg aici.", "This category is empty. Press and hold a book to choose the ones that belong here.") else tr("Nicio carte aici deocamdată.", "No books here yet."), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        groups.forEachIndexed { i, group ->
+            if (group.language != null) full { Text(if (group.language == Lang.RO) tr("Cărți în română", "Books in Romanian") else tr("Cărți în engleză", "Books in English"), Modifier.padding(top = if (i == 0) 0.dp else 14.dp), style = MaterialTheme.typography.headlineSmall) }
+            if (group.title.isNotEmpty()) full {
+                GroupTitle(group, onOpen = group.category?.let { id -> { shelf = Shelf.ALL; collectionId = id } }, onPlace = if (group.loose && picked == null) ({
+                    app.scope.launch {
+                        val n = app.library.placeAll()
+                        message(if (n == 0) tr("Nu mi-am dat seama unde merg. Ține apăsat pe o carte și mut-o tu.", "It isn't clear where they belong. Press and hold a book and move it yourself.") else tr("Am așezat ${count(n.toLong(), "carte", "cărți")}.", "Placed ${count(n.toLong(), "book", "books")}."))
+                    }
+                }) else null)
+            }
+            // A book in two categories is in both groups.
+            items(group.books, key = { "$i ${it.id}" }) { book ->
+                BookTile(book, picked = picked?.let { book.id in it }, onHold = { if (picked == null) picked = listOf(book.id) }) { tap(book) }
+            }
         }
         if (found != null) passages(found, ShelfText.wanted(query).orEmpty(), more, nav)
+    }
+        picked?.let { ids ->
+            val into = collections.firstOrNull { it.id == target }
+            PickBar(ids.size, into?.name, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 12.dp), onClose = { picked = null; target = null }) {
+                if (into == null) moving = true
+                else { app.scope.launch { app.library.moveToCategory(ids, into.id) }; picked = null; target = null; shelf = Shelf.ALL; collectionId = into.id }
+            }
+        }
+    }
+    if (categories) CategoriesSheet(collections, inCollections, { categories = false }, { editing = it }, onOpen = { categories = false; shelf = Shelf.ALL; collectionId = it }) { made -> categories = false; collectionId = null; target = made; picked = emptyList() }
+    if (moving) MoveSheet(collections, inCollections, picked.orEmpty().size, { moving = false }) { to, name ->
+        val ids = picked.orEmpty()
+        moving = false; picked = null
+        app.scope.launch {
+            val id = to ?: name?.let { app.library.collection(it) }
+            app.library.moveToCategory(ids, id)
+            message(if (id == null) tr("Scoase din categorii.", "Taken out of their categories.") else tr("Mutate în „${name.orEmpty()}”.", "Moved to “${name.orEmpty()}”."))
+        }
     }
     editing?.let { EditCollectionDialog(it) { editing = null } }
     if (authors) AuthorsSheet(all, { authors = false }) { authors = false; author = it }
 }
 
 private val sorts get() = listOf(BookSort.RECENT to tr("Deschise recent", "Recently opened"), BookSort.ADDED to tr("Adăugate recent", "Recently added"), BookSort.TITLE to tr("Titlu", "Title"), BookSort.AUTHOR to tr("Autor", "Author"), BookSort.PROGRESS to tr("Progres", "Progress"))
+
+private val groupings get() = listOf(Grouping.CATEGORY to tr("Grupate pe categorii", "Grouped by category"), Grouping.AUTHOR to tr("Grupate pe autori", "Grouped by author"), Grouping.NONE to tr("Fără grupare", "Not grouped"))
+private fun languageName(lang: Lang) = if (lang == Lang.RO) tr("Română", "Romanian") else tr("Engleză", "English")
+
+/** Books under one title. [language] is set on the first group of each language; [loose] ones are in no category. */
+private class BookGroup(val title: String, val language: Lang?, val books: List<Book>, val category: Long? = null, val loose: Boolean = false)
+
+private fun grouped(books: List<Book>, by: Grouping, collections: List<Collection>, inside: List<CollectionBook>, apart: Boolean): List<BookGroup> {
+    if (by == Grouping.NONE || books.isEmpty()) return listOf(BookGroup("", null, books))
+    val categories = inside.groupBy({ it.bookId }, { it.collectionId })
+    fun split(some: List<Book>): List<BookGroup> = when (by) {
+        Grouping.CATEGORY -> {
+            val named = collections.mapNotNull { c -> some.filter { c.id in categories[it.id].orEmpty() }.takeIf { it.isNotEmpty() }?.let { BookGroup(c.name, null, it, c.id) } }
+            val rest = some.filter { it.id !in categories }
+            named + if (rest.isEmpty()) emptyList() else listOf(BookGroup(tr("Fără categorie", "No category"), null, rest, loose = true))
+        }
+        else -> authorNames(some).toList().sortedWith(compareBy(java.text.Collator.getInstance(ro.voxify.app.Texts.locale)) { it.second.first }).map { (key, named) -> BookGroup(named.first, null, some.filter { it.isBy(key) }) } +
+            some.filter { it.isBy(NO_AUTHOR) }.let { if (it.isEmpty()) emptyList() else listOf(BookGroup(tr("Fără autor", "No author"), null, it)) }
+    }
+    if (!apart) return split(books)
+    return books.groupBy { it.lang }.toSortedMap().flatMap { (lang, some) -> split(some).mapIndexed { i, g -> if (i == 0) BookGroup(g.title, lang, g.books, g.category, g.loose) else g } }
+}
+
+@Composable
+private fun GroupTitle(group: BookGroup, onOpen: (() -> Unit)?, onPlace: (() -> Unit)?) = Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(if (onOpen != null) Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onOpen) else Modifier), verticalAlignment = Alignment.CenterVertically) {
+    Text(group.title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(" · ${group.books.size}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (onOpen != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (onPlace != null) { Spacer(Modifier.weight(1f)); TextButton(onPlace) { Text(tr("Aranjează automat", "Sort them for me")) } }
+}
+
+/** What to do with the books that are being chosen. */
+@Composable
+private fun PickBar(n: Int, into: String?, modifier: Modifier, onClose: () -> Unit, onMove: () -> Unit) =
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 6.dp) {
+        Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClose) { Icon(Icons.Rounded.Close, tr("Renunță la alegere", "Stop choosing")) }
+            Text(if (into != null && n == 0) tr("Atinge cărțile pentru „$into”", "Tap the books for “$into”") else tr(if (n == 1) "1 aleasă" else "$n alese", "$n chosen"), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Button(onMove, enabled = n > 0) { Text(if (into != null) tr("Pune aici", "Put here") else tr("Mută în…", "Move to…")) }
+        }
+    }
 
 private fun BookSort.order(): Comparator<Book> {
     val words = java.text.Collator.getInstance(ro.voxify.app.Texts.locale)
@@ -243,9 +357,14 @@ fun BookRow(title: String, books: List<Book>, onOpen: (Book) -> Unit) = Column {
 }
 
 @Composable
-private fun BookTile(book: Book, modifier: Modifier = Modifier, width: Dp = 104.dp, onOpen: () -> Unit) =
-    Column(modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onOpen)) {
-        Cover(book, width, status = true)
+private fun BookTile(book: Book, modifier: Modifier = Modifier, width: Dp = 104.dp, /** Null while no books are being chosen. */ picked: Boolean? = null, onHold: (() -> Unit)? = null, onOpen: () -> Unit) =
+    Column(modifier.clip(MaterialTheme.shapes.small).combinedClickable(onLongClickLabel = tr("Alege mai multe cărți", "Choose several books"), onLongClick = onHold, onClick = onOpen).then(if (picked != null) Modifier.semantics { selected = picked } else Modifier)) {
+        Box {
+            Cover(book, width, status = picked == null)
+            if (picked != null) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.primary.copy(alpha = if (picked) 0.45f else 0f)), Alignment.TopEnd) {
+                Icon(if (picked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null, Modifier.padding(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), tint = Color.White)
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Text(book.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(

@@ -45,24 +45,25 @@ class BookPlayerTest {
 
     private val world = World()
     private val voice = FakeVoice()
-    private val liana = FakeLiana()
+    private val liana = FakeHdVoice()
+    private val kokoro = FakeHdVoice()
     private val store = freshSettings()
     private lateinit var inner: ExoPlayer
     private lateinit var player: BookPlayer
     private lateinit var book: Book
 
     @Before fun start() {
-        val narrator = Narrator(context, store, GoogleVoice("http://localhost:1/"), voice, world.scope, world.library::dir, liana)
+        val narrator = Narrator(context, store, GoogleVoice("http://localhost:1/"), voice, world.scope, world.library::dir, mapOf(Lang.RO to liana, Lang.EN to kokoro))
         inner = TestExoPlayerBuilder(context).build()
         player = BookPlayer(context, world.library, narrator, world.scope, world.db.books()::get, world.db.books()::lastOpened, inner)
         fun part(name: String) = List(4) { "Paragraful ${listOf("întâi", "doi", "trei", "patru")[it]} din $name merge liniștit înainte. ".repeat(6) }.joinToString("\n\n")
         book = world.book(world.text("p.txt", "Capitolul 1\n\n${part("prima parte")}\n\nCapitolul 2\n\n${part("a doua parte")}\n\nCapitolul 3\n\n${part("a treia parte")}"))
     }
 
-    @After fun stop() { player.release(); world.run { store.update { it.copy(naturalVoice = true, liana = false) } } }
+    @After fun stop() { player.release(); world.run { store.update { it.copy(naturalVoice = true, hdVoices = false) } } }
 
     private fun useLiana() {
-        world.run { store.update { it.copy(naturalVoice = false, liana = true) } }
+        world.run { store.update { it.copy(naturalVoice = false, hdVoices = true) } }
         player.settings = world.run { store.now() }
     }
 
@@ -117,7 +118,7 @@ class BookPlayerTest {
         val phoneSaid = voice.said.size
         waitUntil("more of liana") { liana.said.size > 2 }
         assertEquals(phoneSaid, voice.said.size)
-        world.run { store.update { it.copy(liana = false) } }
+        world.run { store.update { it.copy(hdVoices = false) } }
         player.settings = world.run { store.now() }
         waitUntil("the phone again") { player.isPlaying && player.now.value!!.position >= at }
     }

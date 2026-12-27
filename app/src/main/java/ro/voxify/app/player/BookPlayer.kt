@@ -121,7 +121,7 @@ class BookPlayer(
     private var sinceSaved = 0
     var settings = Settings()
         set(value) {
-            val voiceChanged = value.naturalVoice != field.naturalVoice || value.voice != field.voice || value.hasGoogleKey != field.hasGoogleKey || value.liana != field.liana
+            val voiceChanged = value.naturalVoice != field.naturalVoice || value.voice != field.voice || value.hasGoogleKey != field.hasGoogleKey || value.hdVoices != field.hdVoices || value.speaker != field.speaker
             field = value
             applySpeed()
             applySound()
@@ -335,7 +335,7 @@ class BookPlayer(
     private fun chapterRange() = loaded?.open?.content?.chapters?.indices ?: IntRange.EMPTY
 
     /** Shorter for a voice that works on the phone. */
-    private fun OpenBook.pieces(chapter: Int) = chunks(chapter, short = settings.readsWithLiana(content.lang))
+    private fun OpenBook.pieces(chapter: Int) = chunks(chapter, short = settings.readsHd)
 
     /** The nearest chapter with something to say. Covers, contents pages and pictures have nothing. */
     private fun OpenBook.spoken(from: Int, step: Int): Int? =
@@ -356,7 +356,7 @@ class BookPlayer(
         loaded = target
         chapter = index
         chunks = target.open.pieces(index)
-        val short = settings.readsWithLiana(target.open.content.lang)
+        val short = settings.readsHd
         val spot = start()
         move {
             player.setMediaSources(

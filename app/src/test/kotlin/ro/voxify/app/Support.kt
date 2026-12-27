@@ -77,12 +77,16 @@ class FakeVoice : OfflineVoice {
 }
 
 /** Says every sentence at ten characters per second and remembers it. */
-class FakeLiana : SentenceVoice {
+class FakeHdVoice : SentenceVoice {
     val said = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile var failure: Exception? = null
     @Volatile override var isReady = true
 
-    override suspend fun speak(parts: List<Pair<String, Int>>): Spoken {
+    /** Which speaker was asked for last. */
+    @Volatile var who = ""
+
+    override suspend fun speak(parts: List<Pair<String, Int>>, who: String): Spoken {
+        this.who = who
         failure?.let { throw it }
         var ms = 0L
         val ends = parts.map { (text, pause) -> said += text; ms += text.length * 100L + pause; ms }

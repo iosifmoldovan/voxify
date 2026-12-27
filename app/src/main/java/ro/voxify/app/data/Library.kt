@@ -59,6 +59,7 @@ import ro.voxify.core.PdfPage
 import ro.voxify.core.ShelfPassage
 import ro.voxify.core.ShelfText
 import ro.voxify.core.TitlePage
+import ro.voxify.core.BookTopic
 import ro.voxify.core.Language
 import ro.voxify.core.Lang
 import ro.voxify.core.Narration
@@ -122,6 +123,8 @@ class Library(
     /** Called with every new book that is only pictures of pages. */
     private val probe: AudioProbe = PhoneAudioProbe(context),
     private val onScanned: (String) -> Unit = {},
+    /** Remembers which category stands for which topic. */
+    private val settings: SettingsStore? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val root = File(context.filesDir, "books")
@@ -347,6 +350,7 @@ class Library(
         }
         _import.value = null
         if (result is ImportResult.Done) withContext(Dispatchers.IO) { findBible() }
+        if (result is ImportResult.Done) place(result.bookId)
         if (result is ImportResult.Done && db.books().get(result.bookId)?.let { !it.hasText || it.picturePages > 0 } == true) onScanned(result.bookId)
         results.send(result)
     }
@@ -576,7 +580,7 @@ class Library(
             db.books().gainText(id, content.lang, index.total, index.charsBefore(at), at.chapter, at.block)
         }
         true
-    }.also { found -> if (found && !File(dir(id), NAMED).exists()) { rename(id, withContext(Dispatchers.Default) { name(OcrPages.toPdf(pages), db.books().get(id)?.title.orEmpty()) }); withContext(Dispatchers.IO) { File(dir(id), NAMED).createNewFile() } } }
+    }.also { found -> if (found && !File(dir(id), NAMED).exists()) { rename(id, withContext(Dispatchers.Default) { name(OcrPages.toPdf(pages), db.books().get(id)?.title.orEmpty()) }); withContext(Dispatchers.IO) { File(dir(id), NAMED).createNewFile() } } }.also { found -> if (found) place(id) }
 
     /**
      * Builds a printed PDF again with the text recognised on its [scanned] pages. The reading place, notes and corrections
@@ -827,6 +831,35 @@ class Library(
     suspend fun delete(collection: Collection) = db.collections().delete(collection)
     suspend fun setInCollection(collectionId: Long, bookId: String, inside: Boolean) =
         CollectionBook(collectionId, bookId).let { if (inside) db.collections().add(it) else db.collections().remove(it) }
+
+    /** Puts these books in one category and takes them out of the others; null leaves them in none. */
+    suspend fun moveToCategory(books: kotlin.collections.Collection<String>, category: Long?) {
+        for (id in books) {
+            collectionBooks.first().filter { it.bookId == id && it.collectionId != category }.forEach { db.collections().remove(it) }
+            if (category != null) db.collections().add(CollectionBook(category, id))
+        }
+    }
+
+    private val placing = Mutex()
+
+    /** Puts a book that is in no category where it seems to belong. False when that cannot be told. */
+    suspend fun place(id: String): Boolean = placing.withLock {
+        if (collectionBooks.first().any { it.bookId == id }) return@withLock false
+        val book = db.books().get(id) ?: return@withLock false
+        val content = runCatching { withContext(Dispatchers.IO) { json.decodeFromString<BookContent>(File(dir(id), "content.json").readText()) } }.getOrNull() ?: return@withLock false
+        val topic = withContext(Dispatchers.Default) { BookTopic.of(content.copy(title = book.title, author = book.author)) } ?: return@withLock false
+        val known = settings?.now()?.topics?.get(topic.name)
+        val category = known?.takeIf { k -> collections.first().any { it.id == k } }
+            ?: collection(tr(topic.ro, topic.en)).also { made -> settings?.update { it.copy(topics = it.topics + (topic.name to made)) } }
+        db.collections().add(CollectionBook(category, id))
+        true
+    }
+
+    /** Places all books that are in no category yet, and says how many it could. */
+    suspend fun placeAll(): Int {
+        val placed = collectionBooks.first().map { it.bookId }.toSet()
+        return db.books().all().first().filter { it.id !in placed }.count { place(it.id) }
+    }
 
     // endregion
 

@@ -17,18 +17,19 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import ro.voxify.app.voice.LianaModel
+import ro.voxify.app.voice.HdVoice
 import ro.voxify.app.voice.ModelException
 import ro.voxify.app.voice.ModelFile
+import ro.voxify.app.voice.VoiceFiles
 
 @RunWith(RobolectricTestRunner::class)
-class LianaModelTest {
+class VoiceFilesTest {
     private val world = World()
     private val server = MockWebServer()
     private val folder = File(context.filesDir, "voices/liana-high")
     private val voice = ByteArray(3_000_000) { (it * 31 / 7).toByte() }
     private val how = "{}".toByteArray()
-    private lateinit var model: LianaModel
+    private lateinit var model: VoiceFiles
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
     private fun answer(bytes: ByteArray, code: Int = 200) = MockResponse.Builder().code(code).body(Buffer().write(bytes)).build()
 
@@ -36,7 +37,7 @@ class LianaModelTest {
         folder.deleteRecursively()
         server.start()
         val files = listOf(ModelFile("v.onnx.json", server.url("/how").toString(), how.size.toLong(), sha(how)), ModelFile("v.onnx", server.url("/voice").toString(), voice.size.toLong(), sha(voice)))
-        model = LianaModel(context, files, OkHttpClient())
+        model = VoiceFiles(context, HdVoice.LIANA, files, OkHttpClient())
     }
 
     @After fun stop() { server.close(); folder.deleteRecursively() }
@@ -54,7 +55,7 @@ class LianaModelTest {
         assertTrue(told.size >= 4 && told == told.sorted())
         assertEquals(null, fetch().first)
         assertEquals(2, server.requestCount)
-        assertTrue(LianaModel(context, listOf(ModelFile("v.onnx", "", voice.size.toLong(), "")), OkHttpClient()).isReady)
+        assertTrue(VoiceFiles(context, HdVoice.LIANA, listOf(ModelFile("v.onnx", "", voice.size.toLong(), "")), OkHttpClient()).isReady)
     }
 
     @Test fun `goes on from where the connection was lost`() {

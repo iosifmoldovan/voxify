@@ -31,7 +31,8 @@ class NarratorTest {
     private val world = World()
     private val server = MockWebServer()
     private val phone = FakeVoice()
-    private val liana = FakeLiana()
+    private val liana = FakeHdVoice()
+    private val kokoro = FakeHdVoice()
     private val settings = freshSettings()
     private lateinit var narrator: Narrator
     private lateinit var open: OpenBook
@@ -46,7 +47,7 @@ class NarratorTest {
 
     @Before fun start() {
         server.start()
-        narrator = Narrator(context, settings, GoogleVoice(server.url("/v1/text:synthesize").toString()), phone, world.scope, world.library::dir, liana)
+        narrator = Narrator(context, settings, GoogleVoice(server.url("/v1/text:synthesize").toString()), phone, world.scope, world.library::dir, mapOf(Lang.RO to liana, Lang.EN to kokoro))
         val book = world.book(world.text("n.txt", "Pe la 1848, dl. Popescu locuia la Iași.\n\nEra o seară liniștită de toamnă."))
         open = world.run { world.library.open(book.id)!! }
         world.run {
@@ -101,7 +102,7 @@ class NarratorTest {
         assertTrue(world.run { narrator.preview(text, Lang.RO, null) }.length() > 0)
     }
 
-    private fun useLiana() = world.run { settings.update { it.copy(naturalVoice = false, liana = true) } }
+    private fun useLiana() = world.run { settings.update { it.copy(naturalVoice = false, hdVoices = true) } }
 
     @Test fun `liana reads on the phone, once for each passage, and the times survive a restart`() {
         useLiana()
@@ -111,11 +112,29 @@ class NarratorTest {
         assertEquals(chunk.segments.size, liana.said.size)
         assertEquals(chunk.segments.size, both[0].endsMs.size)
         assertEquals(both[0].durationMs, both[0].endsMs.last() + chunk.pauseMs)
-        val again = Narrator(context, settings, GoogleVoice("http://localhost:1/"), phone, world.scope, world.library::dir, liana)
+        val again = Narrator(context, settings, GoogleVoice("http://localhost:1/"), phone, world.scope, world.library::dir, mapOf(Lang.RO to liana, Lang.EN to kokoro))
         assertEquals(both[0].endsMs, again.known(open, chunk, world.run { settings.now() })!!.endsMs)
         assertEquals(0, server.requestCount)
         assertTrue(phone.said.isEmpty())
         assertEquals(usedBefore, used())
+    }
+
+    @Test fun `each language has its own offline voice, and each speaker its own recordings`() {
+        useLiana()
+        val english = world.run { world.library.open(world.book(world.text("e.txt", "The old man closed the door quietly and sat down.\n\nIt was a quiet winter evening in the village, and nobody said a word.")).id)!! }
+        val chunk = english.chunks(0, short = true)[0]
+        val first = world.run { narrator.audio(english, chunk) }
+        assertTrue(liana.said.isEmpty())
+        assertEquals("af_heart", kokoro.who)
+        world.run { settings.update { it.copy(speaker = "bm_george") } }
+        assertTrue(world.run { narrator.audio(english, chunk) }.file != first.file)
+        assertEquals("bm_george", kokoro.who)
+        // Not downloaded: the phone reads and the reader is told what to do.
+        kokoro.isReady = false
+        world.run { narrator.audio(english, chunk.copy(spoken = "Another passage.")) }
+        assertEquals("Another passage.", phone.said.last())
+        assertTrue("Kokoro HD" in narrator.hdProblem.value!!)
+        assertEquals(0, server.requestCount)
     }
 
     @Test fun `when liana cannot read the phone does, and never google`() {
@@ -123,13 +142,13 @@ class NarratorTest {
         val chunk = open.chunks(0, short = true)[0].copy(spoken = "Un pasaj nou.")
         liana.failure = java.io.IOException("no memory")
         assertFalse(world.run { narrator.audio(open, chunk) }.natural)
-        assertTrue(narrator.lianaProblem.value != null)
+        assertTrue(narrator.hdProblem.value != null)
         assertEquals(listOf("Un pasaj nou."), phone.said)
         assertEquals(0, server.requestCount)
         liana.failure = null
         narrator.retryNow()
         world.run { narrator.audio(open, chunk) }
-        assertNull(narrator.lianaProblem.value)
+        assertNull(narrator.hdProblem.value)
         assertTrue(liana.said.isNotEmpty())
         // Deleted while it was chosen.
         liana.isReady = false

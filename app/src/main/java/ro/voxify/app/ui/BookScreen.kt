@@ -129,7 +129,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
                     }
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, tr("Mai multe", "More")) }
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text(tr("Pune în colecții", "Add to collections")) }, { menu = false; sorting = true })
+                        DropdownMenuItem({ Text(tr("Categorii", "Categories")) }, { menu = false; sorting = true })
                         DropdownMenuItem({ Text(tr("Editează detaliile", "Edit the details")) }, { menu = false; editing = true })
                         DropdownMenuItem({ Text(if (book.isFinished) tr("Marchează ca necitită", "Mark as unread") else tr("Marchează ca terminată", "Mark as finished")) }, { menu = false; scope.launch { app.library.setFinished(id, !book.isFinished) } })
                         DropdownMenuItem({ Text(tr("Șterge cartea", "Delete the book"), color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true })
@@ -168,7 +168,7 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
                         LinkRow(Icons.Rounded.Search, tr("Caută în carte", "Search in the book"), tr("Un cuvânt, un nume sau o frază", "A word, a name or a phrase")) { searching = true }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         // A voice that works on the phone has nothing to download for each book.
-                        if (!settings.readsWithLiana(book.lang)) {
+                        if (!settings.readsHd) {
                             DownloadRow(book, open, settings) { downloading = true }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }

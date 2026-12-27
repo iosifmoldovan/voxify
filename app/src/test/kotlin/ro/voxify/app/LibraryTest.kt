@@ -286,6 +286,28 @@ class LibraryTest {
         assertTrue("Spărgin" in world.run { library.open(book.id)!! }.chunks(0)[0].spoken)
     }
 
+    @Test fun `a new book goes to its category, even after the category was renamed`() {
+        val story = List(8) { "– Vii cu mine? întrebă el pe drumul $it.\n\n– Vin, zise băiatul, dar numai până la râu.\n\nFemeia oftă și închise ușa, iar afară începuse să plouă peste sat." }.joinToString("\n\n")
+        val store = freshSettings()
+        world.run { store.update { it.copy(topics = emptyMap()) } }
+        val library = Library(context, world.db, world.scope, settings = store)
+        fun added(name: String, text: String): String = world.run {
+            library.importAll(listOf(android.net.Uri.fromFile(world.text(name, text))))
+            (library.importResults.first() as ImportResult.Done).bookId
+        }
+        fun categoryOf(id: String) = world.run { val c = library.collectionBooks.first().firstOrNull { it.bookId == id }?.collectionId; library.collections.first().firstOrNull { it.id == c } }
+        val first = added("povestea.txt", story)
+        val novels = categoryOf(first)!!
+        assertEquals("Romane și povestiri", novels.name)
+        world.run { library.rename(novels, "Beletristică") }
+        assertEquals(novels.id, categoryOf(added("alta.txt", story.replace("râu", "pod")))!!.id)
+        // Moved by hand, it stays where it was put.
+        world.run { val own = library.collection("De seară"); library.moveToCategory(listOf(first), own); library.placeAll() }
+        assertEquals("De seară", categoryOf(first)!!.name)
+        // A text that says nothing about itself is left for the reader.
+        assertNull(categoryOf(added("nota.txt", "Lista de cumpărături pentru sâmbătă, cu pâine, lapte și mere.")))
+    }
+
     @Test fun `favorites, speed and collections come back with a backup`() {
         val file = world.text("i.txt", "Prima propoziție a cărții este aceasta.")
         val book = world.book(file)

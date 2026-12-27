@@ -28,12 +28,13 @@ import ro.voxify.app.AppLanguage
 import ro.voxify.app.ai.AiService
 import ro.voxify.app.ai.Assistant
 import ro.voxify.app.ai.ChatGptAccount
-import ro.voxify.core.Lang
 import ro.voxify.core.Position
 
 enum class Appearance { SYSTEM, LIGHT, DARK }
 enum class Paper { AUTO, WHITE, SEPIA, NIGHT }
 enum class BookSort { RECENT, ADDED, TITLE, AUTHOR, PROGRESS }
+/** What the library is divided by. */
+enum class Grouping { CATEGORY, AUTHOR, NONE }
 /** The voice was stopped by the sleep timer; [from] is where the timer was set, the last place surely heard. */
 data class Slept(val bookId: String, val from: Position)
 enum class PageTurn { SCROLL, PAGES }
@@ -41,8 +42,10 @@ enum class ReaderFont { LITERATA, ATKINSON, SYSTEM }
 
 data class Settings(
     val naturalVoice: Boolean = true,
-    /** Without the Google voice: Liana, which runs on the phone, instead of the phone's own voice. */
-    val liana: Boolean = false,
+    /** Without the Google voice: the downloaded voices that run on the phone, instead of the phone's own voice. */
+    val hdVoices: Boolean = false,
+    /** Which of the English speakers, see [ro.voxify.app.voice.Speaker]. */
+    val speaker: String = "af_heart",
     val hasGoogleKey: Boolean = false,
     val voice: String = "Charon",
     val monthlyLimit: Long = 950_000,
@@ -61,6 +64,9 @@ data class Settings(
     val pronunciations: Map<String, String> = emptyMap(),
     val skipSeconds: Int = 15,
     val sort: BookSort = BookSort.RECENT,
+    val grouping: Grouping = Grouping.CATEGORY,
+    /** The category that stands for each [ro.voxify.core.BookTopic], by its id: it may have been given another name since. */
+    val topics: Map<String, Long> = emptyMap(),
     val slept: Slept? = null,
     val turn: PageTurn = PageTurn.SCROLL,
     /** Printed pages are shown without their white edges. */
@@ -90,8 +96,7 @@ data class Settings(
     /** Which secrets are kept, by name. */
     val secrets: Set<String> = emptySet(),
 ) {
-    /** Liana knows only Romanian; other books stay with the phone's voice. */
-    fun readsWithLiana(lang: Lang) = !naturalVoice && liana && lang == Lang.RO
+    val readsHd get() = !naturalVoice && hdVoices
 
     /** True when questions can be asked. */
     val hasAi get() = when (ai) { AiService.NONE -> false; AiService.CLAUDE_APP -> true; AiService.CHATGPT -> ChatGptAccount.ACCOUNT in secrets; AiService.OPENAI_KEY -> Assistant.OPENAI in secrets; AiService.CLAUDE_KEY -> Assistant.CLAUDE in secrets }
@@ -107,7 +112,8 @@ interface Vault {
 class SettingsStore(private val context: Context, private val vault: Vault = KeyVault) {
     private object K {
         val natural = booleanPreferencesKey("natural")
-        val liana = booleanPreferencesKey("liana")
+        val hd = booleanPreferencesKey("liana")
+        val speaker = stringPreferencesKey("speaker")
         val key = stringPreferencesKey("google_key")
         val voice = stringPreferencesKey("voice")
         val limit = longPreferencesKey("limit")
@@ -124,6 +130,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val words = stringPreferencesKey("pronunciations")
         val skip = intPreferencesKey("skip_seconds")
         val sort = stringPreferencesKey("sort")
+        val grouping = stringPreferencesKey("grouping")
+        val topics = stringPreferencesKey("topics")
         val slept = stringPreferencesKey("slept")
         val turn = stringPreferencesKey("page_turn")
         val pdfTurn = stringPreferencesKey("pdf_turn")
@@ -154,7 +162,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         val d = Settings()
         return Settings(
             naturalVoice = p[K.natural] ?: d.naturalVoice,
-            liana = p[K.liana] ?: d.liana,
+            hdVoices = p[K.hd] ?: d.hdVoices,
+            speaker = p[K.speaker] ?: d.speaker,
             hasGoogleKey = !p[K.key].isNullOrEmpty(),
             voice = p[K.voice] ?: d.voice,
             monthlyLimit = p[K.limit] ?: d.monthlyLimit,
@@ -170,6 +179,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             pronunciations = p[K.words]?.let { runCatching { Json.decodeFromString(wordList, it) }.getOrNull() } ?: d.pronunciations,
             skipSeconds = p[K.skip] ?: d.skipSeconds,
             sort = p[K.sort]?.let(BookSort::valueOf) ?: d.sort,
+            grouping = Grouping.entries.firstOrNull { it.name == p[K.grouping] } ?: d.grouping,
+            topics = p[K.topics].orEmpty().split(',').mapNotNull { t -> t.substringAfter('=', "").toLongOrNull()?.let { t.substringBefore('=') to it } }.toMap(),
             slept = p[K.slept]?.split('|')?.takeIf { it.size == 4 }?.let { Slept(it[0], Position(it[1].toInt(), it[2].toInt(), it[3].toInt())) },
             turn = p[K.turn]?.let(PageTurn::valueOf) ?: d.turn,
             pdfTurn = p[K.pdfTurn]?.let(PageTurn::valueOf) ?: d.pdfTurn,
@@ -195,7 +206,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
         context.store.edit { p ->
             val s = change(read(p))
             p[K.natural] = s.naturalVoice
-            p[K.liana] = s.liana
+            p[K.hd] = s.hdVoices
+            p[K.speaker] = s.speaker
             p[K.voice] = s.voice
             p[K.limit] = s.monthlyLimit
             p[K.speed] = s.speed
@@ -210,6 +222,8 @@ class SettingsStore(private val context: Context, private val vault: Vault = Key
             p[K.spacing] = s.lineSpacing
             p[K.skip] = s.skipSeconds
             p[K.sort] = s.sort.name
+            p[K.grouping] = s.grouping.name
+            p[K.topics] = s.topics.entries.joinToString(",") { "${it.key}=${it.value}" }
             p[K.turn] = s.turn.name
             p[K.pdfTurn] = s.pdfTurn.name
             p[K.pdfAsPages] = s.pdfAsPages

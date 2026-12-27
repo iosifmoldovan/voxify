@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -60,6 +61,7 @@ import ro.voxify.app.data.Settings
 import ro.voxify.app.AppLanguage
 import ro.voxify.app.tr
 import ro.voxify.app.voice.CloudException
+import ro.voxify.app.voice.HdVoice
 import ro.voxify.app.voice.ModelStatus
 import ro.voxify.app.voice.Narrator
 import ro.voxify.app.voice.naturalVoices
@@ -105,14 +107,14 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
     val newSync = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json"), ::useFile)
     val oldSync = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), ::useFile)
 
-    val liana = lianaStatus()
-    var lianaOpen by rememberSaveable { mutableStateOf(false) }
+    val hd = HdVoice.entries.associateWith { hdStatus(it) }
+    var hdOpen by rememberSaveable { mutableStateOf(false) }
 
-    fun test(lang: Lang, natural: Boolean, withLiana: Boolean = false) {
+    fun test(lang: Lang, natural: Boolean, hdVoice: Boolean = false) {
         testing = true
         scope.launch {
             try {
-                val file = if (withLiana) app.narrator.preview(app.narrator.sampleText(Lang.RO), Lang.RO, Narrator.LIANA) else app.narrator.sample(lang, natural)
+                val file = if (hdVoice) app.narrator.preview(app.narrator.sampleText(lang), lang, Narrator.HD + if (lang == Lang.EN) settings.speaker else "") else app.narrator.sample(lang, natural)
                 app.player.pause()
                 sound.reset(); sound.setDataSource(file.path); sound.prepare(); sound.start()
             } catch (e: IOException) {
@@ -131,10 +133,14 @@ fun SettingsScreen(nav: NavHostController, settings: Settings, padding: PaddingV
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Choice(tr("Vocea naturală Google", "Google natural voice"), tr("Cea mai apropiată de o carte audio. Fără internet, continuă cu vocea telefonului.", "The closest to an audiobook. Without internet, the phone's voice takes over."), settings.naturalVoice) { set { it.copy(naturalVoice = true) } }
-                    Choice(tr("Vocea telefonului", "Phone voice"), tr("Gratuită și fără internet, dar mai robotică.", "Free and offline, but more robotic."), !settings.naturalVoice && !settings.liana) { set { it.copy(naturalVoice = false, liana = false) } }
-                    val lianaReads = !settings.naturalVoice && settings.liana
-                    Choice(LIANA_NAME, lianaText, lianaReads) { if (liana == ModelStatus.Ready) set { it.copy(naturalVoice = false, liana = true) } else lianaOpen = !lianaOpen }
-                    if (lianaReads || lianaOpen || liana != null && liana != ModelStatus.Absent) LianaPanel(liana, lianaReads, { test(Lang.RO, false, withLiana = true) }, testing)
+                    Choice(tr("Vocea telefonului", "Phone voice"), tr("Gratuită și fără internet, dar mai robotică.", "Free and offline, but more robotic."), !settings.naturalVoice && !settings.hdVoices) { set { it.copy(naturalVoice = false, hdVoices = false) } }
+                    val someReady = hd.values.any { it == ModelStatus.Ready }
+                    Choice(hdName, hdText, settings.readsHd) { if (someReady) set { it.copy(naturalVoice = false, hdVoices = true) } else hdOpen = !hdOpen }
+                    // The language of the app first: most books will be in it.
+                    if (settings.readsHd || hdOpen || hd.values.any { it != null && it != ModelStatus.Absent }) hd.entries.sortedBy { !it.key.lang.tag.startsWith(tr("ro", "en")) }.forEach { (voice, status) ->
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        HdVoicePanel(voice, status, settings, { test(voice.lang, false, hdVoice = true) }, testing)
+                    }
                     if (!settings.naturalVoice || !settings.hasGoogleKey) TextButton({ nav.navigate("voices") { launchSingleTop = true } }, contentPadding = PaddingValues(0.dp)) { Text(tr("Compară vocile", "Compare voices")) }
 
                     if (settings.naturalVoice && !settings.hasGoogleKey) {

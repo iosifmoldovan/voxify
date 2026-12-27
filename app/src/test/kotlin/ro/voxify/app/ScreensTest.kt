@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.rendering.PDFRenderer
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import ro.voxify.app.data.PageTurn
 import ro.voxify.app.data.PdfExtractor
@@ -88,7 +89,7 @@ import ro.voxify.app.data.Settings
 import ro.voxify.app.data.Source
 import ro.voxify.app.data.VoiceNotes
 import ro.voxify.app.ui.VoxifyRoot
-import ro.voxify.app.voice.LianaModel
+import ro.voxify.app.voice.HdVoice
 import ro.voxify.core.Position
 
 /** Opens every screen with a believable library. The pictures land in build/screens, to be looked at. */
@@ -278,31 +279,62 @@ class ScreensTest {
         shot("21-first-start")
     }
 
-    @Test fun `the offline voice is offered, downloaded and chosen`() {
-        fun size(name: String, bytes: Long) = java.io.RandomAccessFile(File(context.filesDir, "voices/liana-high").apply { mkdirs() }.resolve(name), "rw").use { it.setLength(bytes) }
+    @Test fun `the offline voices are offered, downloaded and chosen`() {
+        fun size(voice: HdVoice, name: String, bytes: Long) = java.io.RandomAccessFile(File(context.filesDir, "voices/${voice.folder}").apply { mkdirs() }.resolve(name), "rw").use { it.setLength(bytes) }
         File(context.filesDir, "voices").deleteRecursively()
         fill()
         start(dark = false)
+        fun again() { open { first(hasContentDescription("Înapoi")).performClick() }; open { first(hasContentDescription("Setări")).performClick() } }
         open { first(hasContentDescription("Setări")).performClick() }
-        open { text("Liana HD").performClick() }
-        shot("41-liana-offered")
-        val (settings, voice) = LianaModel.FILES
-        size(settings.name, settings.bytes)
-        size("${voice.name}.part", 47_000_000)
-        open { first(hasContentDescription("Înapoi")).performClick() }
-        open { first(hasContentDescription("Setări")).performClick() }
-        shot("42-liana-stopped")
+        open { text("Voci HD offline").performClick() }
+        shot("41-hd-offered")
+        val (settings, model) = HdVoice.LIANA.files
+        size(HdVoice.LIANA, settings.name, settings.bytes)
+        size(HdVoice.LIANA, "${model.name}.part", 47_000_000)
+        again()
         text("Continuă").assertExists()
-        size(voice.name, voice.bytes)
-        open { first(hasContentDescription("Înapoi")).performClick() }
-        open { first(hasContentDescription("Setări")).performClick() }
+        size(HdVoice.LIANA, model.name, model.bytes)
+        again()
         open { text("Folosește").performClick() }
-        shot("43-liana-ready")
-        assertTrue(run { app.settings.now() }.readsWithLiana(ro.voxify.core.Lang.RO))
-        open { text("Compară vocile").performClick() }
+        shot("42-hd-one-ready")
+        assertTrue(run { app.settings.now() }.readsHd)
+        HdVoice.KOKORO.files.forEach { size(HdVoice.KOKORO, it.name, it.bytes) }
+        again()
+        open { text("Emma").performScrollTo().performClick() }
+        shot("43-hd-both-ready")
+        assertEquals("bf_emma", run { app.settings.now() }.speaker)
+        open { text("Compară vocile").performScrollTo().performClick() }
         shot("44-voices")
-        run { app.settings.update { it.copy(liana = false) } }
+        run { app.settings.update { it.copy(hdVoices = false, speaker = "af_heart") } }
         File(context.filesDir, "voices").deleteRecursively()
+    }
+
+    @Test fun `books are kept apart by language and category, and moved together`() {
+        fill()
+        for ((title, author) in listOf("The Lighthouse Keeper" to "Anna Reed", "Atomic Steps" to "John Marsh", "The Quiet Harbour" to "Anna Reed")) {
+            add(title, author, 3, null)
+            run { app.db.books().get(ids.getValue(title))!!.let { app.library.describe(it, title, author, ro.voxify.core.Lang.EN) } }
+        }
+        run {
+            app.db.collections().all().first().forEach { app.library.delete(it) }
+            app.library.moveToCategory(listOf("Amintiri din copilărie", "Ion", "Baltagul", "Moara cu noroc").map(ids::getValue), app.library.collection("Clasici români"))
+            app.library.moveToCategory(listOf(ids.getValue("Călătoria pelerinului")), app.library.collection("Credință și teologie"))
+            app.library.moveToCategory(listOf("The Lighthouse Keeper", "The Quiet Harbour").map(ids::getValue), app.library.collection("Romane și povestiri"))
+        }
+        start(dark = false)
+        open { text("Bibliotecă").performClick() }
+        shot("45-library-categories")
+        open { first(hasContentDescription("Categorii")).performClick() }
+        shot("46-categories")
+        open { first(hasSetTextAction() and hasText("Categorie nouă")).performTextInput("De vacanță") }
+        open { first(hasContentDescription("Creează categoria")).performClick() }
+        for (title in listOf("Ion", "Baltagul")) open { first(hasText(title) and hasClickAction()).performScrollTo().performClick() }
+        shot("47-choosing")
+        open { text("Pune aici").performClick() }
+        val made = run { app.library.collections.first() }.first { it.name == "De vacanță" }.id
+        assertEquals(setOf("Ion", "Baltagul").map(ids::getValue).toSet(), run { app.library.collectionBooks.first() }.filter { it.collectionId == made }.map { it.bookId }.toSet())
+        // They have left the category they were in.
+        assertEquals(1, run { app.library.collectionBooks.first() }.count { it.bookId == ids.getValue("Ion") })
     }
 
     @Test fun `large letters still fit`() {

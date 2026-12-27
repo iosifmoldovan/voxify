@@ -82,11 +82,9 @@ fun HomeScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
         if (fresh.isNotEmpty()) item { BookRow(if (current == null) tr("Alege prima carte", "Choose your first book") else tr("Adăugate recent", "Recently added"), fresh.take(12), ::open) }
         val favorites = all.filter { it.favorite }
         if (favorites.isNotEmpty()) item { BookRow(tr("Favorite", "Favorites"), favorites.take(12), ::open) }
-        collections.forEach { c ->
-            val inside = inCollections.filter { it.collectionId == c.id }.map { it.bookId }.toSet()
-            val books = all.filter { it.id in inside }
-            if (books.isNotEmpty()) item(key = "c${c.id}") { BookRow(c.name, books.take(12), ::open) }
-        }
+        // Only the categories in use lately; all of them are in the library.
+        val shelves = collections.map { c -> inCollections.filter { it.collectionId == c.id }.map { it.bookId }.toSet().let { inside -> c to all.filter { it.id in inside } } }
+        shelves.filter { it.second.isNotEmpty() }.sortedByDescending { (_, books) -> books.maxOf { it.openedAt ?: 0 } }.take(3).forEach { (c, books) -> item(key = "c${c.id}") { BookRow(c.name, books.take(12), ::open) } }
     }
 }
 
@@ -99,7 +97,7 @@ fun greeting(hour: Int): String = when (hour) {
 @Composable
 private fun VoiceCard(onSettings: () -> Unit, onPhone: () -> Unit) = Card(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
     Text(tr("Vrei o voce ca de audiobook?", "Want an audiobook voice?"), style = MaterialTheme.typography.titleMedium)
-    Text(tr("Liana HD este gratuită și citește în română fără internet, după o descărcare. Vocile Google cer o cheie. Până alegi, citește vocea telefonului.", "Liana HD is free and reads Romanian without internet, after one download. The Google voices need a key. Until you choose, the phone's voice reads."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(tr("Vocile HD sunt gratuite și citesc în română și engleză fără internet, după o descărcare. Vocile Google cer o cheie. Până alegi, citește vocea telefonului.", "The HD voices are free and read Romanian and English without internet, after a download. The Google voices need a key. Until you choose, the phone's voice reads."), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(onSettings) { Text(tr("Alege vocea", "Choose a voice")) }
         TextButton(onPhone) { Text(tr("Nu, mulțumesc", "No, thanks")) }

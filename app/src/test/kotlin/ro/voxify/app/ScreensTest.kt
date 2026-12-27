@@ -59,6 +59,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasSetTextAction
@@ -329,7 +330,7 @@ class ScreensTest {
         shot("18-voice-sheet", "Cine citește")
         val folder = File(context.filesDir, "voices/${HdVoice.LIANA.folder}").apply { mkdirs() }
         HdVoice.LIANA.files.forEach { f -> java.io.RandomAccessFile(File(folder, f.name), "rw").use { it.setLength(f.bytes) } }
-        compose.runOnUiThread { back.onBackPressed() }
+        open { first(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.Dismiss)).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.Dismiss) }
         val before = app.player.now.value!!.chapter
         open { first(hasContentDescription("Vocea: Telefon. Atinge ca să o schimbi.")).performClick() }
         open { text("Liana").performClick() }

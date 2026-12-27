@@ -338,11 +338,6 @@ fun addBooks(): () -> Unit {
 }
 
 @Composable
-fun AddButton(onClick: () -> Unit) = Button(onClick, contentPadding = PaddingValues(start = 14.dp, end = 18.dp)) {
-    Icon(Icons.Rounded.Add, null, Modifier.size(20.dp)); Spacer(Modifier.width(6.dp)); Text(tr("Adaugă", "Add"))
-}
-
-@Composable
 fun FirstBook(onAdd: () -> Unit) =
     EmptyState(Icons.Rounded.AutoStories, tr("Raftul te așteaptă", "Your shelf is waiting"), tr("Adaugă cărți EPUB, PDF, DOCX sau TXT, ori audiobook-uri MP3 și M4B. Le poți citi sau asculta, iar aplicația ține minte unde ai rămas.", "Add EPUB, PDF, DOCX or TXT books, or MP3 and M4B audiobooks. Read them or listen to them; the app remembers where you left off.")) {
         Button(onAdd) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(8.dp)); Text(tr("Adaugă prima carte", "Add your first book")) }

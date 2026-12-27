@@ -109,7 +109,7 @@ class Narrator(
         val key = hdKey(chunk, lang, s)
         val name = HdVoice.of(lang).label
         val problem = when {
-            voice?.isReady != true -> if (lang == Lang.RO) tr("Pentru cărțile în română descarcă $name din Setări. Până atunci citește vocea telefonului.", "For Romanian books, download $name in Settings. Until then, the phone's voice reads.") else tr("Pentru cărțile în engleză descarcă $name din Setări. Până atunci citește vocea telefonului.", "For English books, download $name in Settings. Until then, the phone's voice reads.")
+            voice?.isReady != true -> if (lang == Lang.RO) tr("Pentru cărțile în română descarcă vocea $name. Până atunci citește vocea telefonului.", "For Romanian books, download the $name voice. Until then, the phone's voice reads.") else tr("Pentru cărțile în engleză descarcă vocea $name. Până atunci citește vocea telefonului.", "For English books, download the $name voice. Until then, the phone's voice reads.")
             SystemClock.elapsedRealtime() < hdRestsUntil -> return null
             else -> try {
                 return hdTurn.withLock {

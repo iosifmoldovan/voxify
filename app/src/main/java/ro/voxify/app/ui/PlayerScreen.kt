@@ -36,7 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
@@ -98,6 +98,7 @@ import ro.voxify.app.data.Settings
 import ro.voxify.app.player.NowPlaying
 import ro.voxify.app.player.SleepTimer
 import ro.voxify.app.tr
+import ro.voxify.core.Lang
 
 val speeds = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
 fun speedLabel(s: Float) = "%.2f".format(s).trimEnd('0').trimEnd('.', ',').replace(',', '.').let { if (Texts.english) it else it.replace('.', ',') } + "×"
@@ -132,7 +133,7 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
     Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to glow, 0.62f to page)).systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         PlayerBar(nav, now?.title.orEmpty(), now?.author.orEmpty(), now != null, { car = true }) { sheet = "chapters" }
         when {
-            now != null -> PlayerBody(now, book, settings, problem?.message ?: hdProblem, onSheet = { sheet = it }, onSettings = { nav.navigate("settings") { launchSingleTop = true } }, onRead = dropUnlessResumed { nav.popBackStack(); nav.reader(now.bookId) })
+            now != null -> PlayerBody(now, book, settings, problem?.message ?: hdProblem, onSheet = { sheet = it }, onRead = dropUnlessResumed { nav.popBackStack(); nav.reader(now.bookId) })
             failed -> Box(Modifier.weight(1f).padding(36.dp), contentAlignment = Alignment.Center) {
                 Text(tr("Nu am putut pregăti cartea. Închide și încearcă din nou.", "The book couldn't be prepared. Close and try again."), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -153,6 +154,7 @@ fun PlayerScreen(nav: NavHostController, settings: Settings) {
                 if (now.speed != settings.speed) TextButton({ sheet = null; app.scope.launch { app.settings.update { it.copy(speed = now.speed) }; app.player.setSpeed(null) } }) { Text(tr("Folosește ${speedLabel(now.speed)} la toate cărțile", "Use ${speedLabel(now.speed)} for all books")) }
             },
         ) { v -> app.player.setSpeed(v.takeIf { it != settings.speed }) }
+        "voice" -> VoiceSheet(book?.lang ?: Lang.RO, settings, { sheet = null }) { sheet = null; nav.navigate("settings/voice") { launchSingleTop = true } }
         "sleep" -> {
             val sleep by app.player.sleep.collectAsStateWithLifecycle()
             Choices(
@@ -182,17 +184,17 @@ private fun PlayerBar(nav: NavHostController, title: String, author: String, cha
     }
 
 @Composable
-private fun PlayerBody(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onSettings: () -> Unit, onRead: () -> Unit) {
+private fun PlayerBody(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onRead: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight && maxHeight < 480.dp
         if (wide) Row(Modifier.fillMaxSize()) {
             CoverOrText(now, book, Modifier.weight(1f).fillMaxHeight())
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                PlayerControls(now, book, settings, problem, onSheet, onSettings, onRead, Modifier.verticalScroll(rememberScrollState()), compact = true)
+                PlayerControls(now, book, settings, problem, onSheet, onRead, Modifier.verticalScroll(rememberScrollState()), compact = true)
             }
         } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             CoverOrText(now, book, Modifier.weight(1f).fillMaxWidth())
-            PlayerControls(now, book, settings, problem, onSheet, onSettings, onRead, Modifier.widthIn(max = 640.dp))
+            PlayerControls(now, book, settings, problem, onSheet, onRead, Modifier.widthIn(max = 640.dp))
         }
     }
 }
@@ -242,7 +244,7 @@ private fun Sentence(now: NowPlaying, modifier: Modifier) =
     }
 
 @Composable
-private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onSettings: () -> Unit, onRead: () -> Unit, modifier: Modifier, /** For a phone on its side, where everything has to fit in half the height. */ compact: Boolean = false) {
+private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, problem: String?, onSheet: (String) -> Unit, onRead: () -> Unit, modifier: Modifier, /** For a phone on its side, where everything has to fit in half the height. */ compact: Boolean = false) {
     val app = LocalContext.current.app
     val message = LocalMessage.current
     val sleep by app.player.sleep.collectAsStateWithLifecycle()
@@ -250,20 +252,25 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
     val ear = MaterialTheme.colorScheme.tertiary
     val progress = dragging ?: if (now.chapterMs == 0L) 0f else (now.elapsedMs.toFloat() / now.chapterMs).coerceIn(0f, 1f)
     Column(modifier.padding(horizontal = 20.dp)) {
-        val notice = now.error ?: problem.takeIf { !now.recorded } ?: tr("Alege în Setări o voce mai naturală: HD offline, gratuită, sau Google, cu o cheie.", "Choose a more natural voice in Settings: HD offline, free, or Google, with a key.").takeIf { settings.naturalVoice && !settings.hasGoogleKey && !now.natural }.takeIf { !now.recorded }
-        if (notice != null) Surface(onSettings, Modifier.fillMaxWidth().padding(bottom = 14.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        val notice = now.error ?: problem.takeIf { !now.recorded } ?: tr("Atinge aici ca să alegi o voce mai naturală, gratuită și fără internet.", "Tap here to choose a more natural voice, free and offline.").takeIf { settings.naturalVoice && !settings.hasGoogleKey && !now.natural }.takeIf { !now.recorded }
+        if (notice != null) Surface({ onSheet("voice") }, Modifier.fillMaxWidth().padding(bottom = 14.dp), enabled = !now.recorded, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Text(notice, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall, color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         SleepCard(now)
         BackCard(now)
-        Text(now.chapterTitle, style = MaterialTheme.typography.titleMedium, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-        Text(
-            listOfNotNull(
-                tr("${now.chapter + 1} din ${now.chapterCount}", "${now.chapter + 1} of ${now.chapterCount}").takeIf { now.chapterCount > 1 },
-                book?.let { tr("încă ${duration(minutesOf(((it.totalChars - it.doneChars).coerceAtLeast(0) / now.speed).toLong()))} din carte", "${duration(minutesOf(((it.totalChars - it.doneChars).coerceAtLeast(0) / now.speed).toLong()))} left in the book") },
-            ).joinToString(" · "),
-            Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(now.chapterTitle, style = MaterialTheme.typography.titleMedium, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(
+                        tr("${now.chapter + 1} din ${now.chapterCount}", "${now.chapter + 1} of ${now.chapterCount}").takeIf { now.chapterCount > 1 },
+                        book?.let { tr("încă ${duration(minutesOf(((it.totalChars - it.doneChars).coerceAtLeast(0) / now.speed).toLong()))} din carte", "${duration(minutesOf(((it.totalChars - it.doneChars).coerceAtLeast(0) / now.speed).toLong()))} left in the book") },
+                    ).joinToString(" · "),
+                    Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!now.recorded) VoicePill(voiceName(settings, book?.lang ?: Lang.RO, now.natural)) { onSheet("voice") }
+        }
         StepSlider(
             tr("Poziția în capitol", "Position in the chapter"), progress, 0f..1f, 0,
             colors = SliderDefaults.colors(thumbColor = ear, activeTrackColor = ear, inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -287,11 +294,20 @@ private fun PlayerControls(now: NowPlaying, book: Book?, settings: Settings, pro
             Tool(Icons.Rounded.BookmarkAdd, tr("Semn", "Mark")) {
                 message(app.mark(now))
             }
-            VoiceNoteTool(now) { label, click -> Tool(Icons.Rounded.Mic, label, onClick = click) }
             if (!now.recorded) Tool(Icons.AutoMirrored.Rounded.MenuBook, tr("Citește", "Read"), onClick = onRead)
         }
     }
 }
+
+/** Who is reading, and the way to choose somebody else. */
+@Composable
+private fun VoicePill(name: String, onClick: () -> Unit) =
+    Surface(onClick, Modifier.padding(start = 12.dp).semantics { contentDescription = tr("Vocea: $name. Atinge ca să o schimbi.", "Voice: $name. Tap to change it.") }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.RecordVoiceOver, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(name, Modifier.padding(start = 8.dp).widthIn(max = 120.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 
 /** After a jump: the way back to where the listener was. */
 @Composable

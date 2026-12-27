@@ -146,7 +146,7 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                 bottomBar = {
                     // Before the first screen is there, the bar is already in its place.
                     val onTab = route == null || tabs.any { it.route == route }
-                    val mini = now != null && (onTab || route == "settings" || route?.startsWith("book/") == true)
+                    val mini = now != null && (onTab || route?.startsWith("settings") == true || route?.startsWith("book/") == true)
                     Column {
                         AnimatedVisibility(mini) {
                             now?.let { n -> MiniPlayer(n, settings.skipSeconds, { nav.navigate("player") { launchSingleTop = true } }, app.player::toggle, bottomInset = false) }
@@ -176,6 +176,7 @@ fun VoxifyRoot(settings: Settings, openPlayer: MutableState<Boolean>, askNotific
                     composable("plan") { ScreenPad(padding) { PlanScreen(nav, settings, padding, askNotifications) } }
                     composable("notes") { ScreenPad(padding) { NotesScreen(nav, settings, padding) } }
                     composable("settings") { ScreenPad(padding) { SettingsScreen(nav, settings, padding) } }
+                    composable("settings/{page}") { at -> ScreenPad(padding) { SettingsPageScreen(SettingsPage.entries.first { it.route == at.arguments!!.getString("page") }, nav, settings, padding) } }
                     composable("book/{id}") { ScreenPad(padding) { BookScreen(it.arguments!!.getString("id")!!, nav, settings, padding) } }
                     composable("skipped/{id}") {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safe(WindowInsetsSides.Horizontal))) {

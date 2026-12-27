@@ -679,13 +679,6 @@ class Library(
         db.notes().delete(note)
         if (note.audio.isNotEmpty()) withContext(Dispatchers.IO) { voice.file(note.audio).delete() }
     }
-    /** Keeps a spoken note at once and writes down its words when they are known. Returns whether they are. */
-    suspend fun addSpoken(note: Note): Boolean {
-        val id = db.notes().insert(note)
-        val words = voice.words(note.audio) ?: return false
-        db.notes().fill(id, words.replaceFirstChar { it.uppercase() }, System.currentTimeMillis())
-        return true
-    }
     private val naming = scope.launch {
         db.notes().nameOld()
         withContext(Dispatchers.IO) { voice.keepOnly(db.notes().recordings().toSet()) }

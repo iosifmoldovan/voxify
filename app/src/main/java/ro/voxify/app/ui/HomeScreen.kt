@@ -71,7 +71,7 @@ fun HomeScreen(nav: NavHostController, settings: Settings, padding: PaddingValue
             }
         }
         if (settings.naturalVoice && !settings.hasGoogleKey && all.any { it.hasText && !it.isAudio }) item {
-            VoiceCard({ nav.navigate("settings") { launchSingleTop = true } }) { app.scope.launch { app.settings.update { it.copy(naturalVoice = false) } } }
+            VoiceCard({ nav.navigate("settings/voice") { launchSingleTop = true } }) { app.scope.launch { app.settings.update { it.copy(naturalVoice = false) } } }
         }
         val planned = all.filter { it.goal != null && !it.isFinished }
         if (planned.isNotEmpty()) item { TodayStrip(planned, days, today) { nav.navigate("plan") { popUpTo("home") { saveState = true }; launchSingleTop = true; restoreState = true } } }

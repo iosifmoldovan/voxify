@@ -87,7 +87,6 @@ import ro.voxify.app.data.Note
 import ro.voxify.app.data.NoteKind
 import ro.voxify.app.data.Settings
 import ro.voxify.app.data.Source
-import ro.voxify.app.data.VoiceNotes
 import ro.voxify.app.ui.VoxifyRoot
 import ro.voxify.app.voice.HdVoice
 import ro.voxify.core.Position
@@ -239,8 +238,12 @@ class ScreensTest {
         open { first(hasTestTag("tab-home")).performClick() }
         open { first(hasContentDescription("Setări")).performClick() }
         shot("04-settings")
-        open { first(hasText("Pronunție")).performScrollTo() }
-        shot("05-settings-end")
+        for ((page, name) in listOf("Vocea care citește" to "voice", "Redare" to "playback", "Pronunție" to "words", "Aspect și limbă" to "look", "Rezumate și întrebări cu AI" to "ai", "Copie și sincronizare" to "data")) {
+            open { text(page).performScrollTo().performClick() }
+            shot("05-settings-$name")
+            open { first(hasContentDescription("Înapoi")).performClick() }
+        }
+        open { text("Vocea care citește").assertExists() }
         open { first(hasContentDescription("Înapoi")).performClick() }
         open { first(hasText("Amintiri din copilărie")).performClick() }
         shot("06-book")
@@ -284,8 +287,9 @@ class ScreensTest {
         File(context.filesDir, "voices").deleteRecursively()
         fill()
         start(dark = false)
-        fun again() { open { first(hasContentDescription("Înapoi")).performClick() }; open { first(hasContentDescription("Setări")).performClick() } }
+        fun again() { open { first(hasContentDescription("Înapoi")).performClick() }; open { text("Vocea care citește").performClick() } }
         open { first(hasContentDescription("Setări")).performClick() }
+        open { text("Vocea care citește").performClick() }
         open { text("Voci HD offline").performClick() }
         shot("41-hd-offered")
         val (settings, model) = HdVoice.LIANA.files
@@ -295,7 +299,7 @@ class ScreensTest {
         text("Continuă").assertExists()
         size(HdVoice.LIANA, model.name, model.bytes)
         again()
-        open { text("Folosește").performClick() }
+        open { text("Voci HD offline").performClick() }
         shot("42-hd-one-ready")
         assertTrue(run { app.settings.now() }.readsHd)
         HdVoice.KOKORO.files.forEach { size(HdVoice.KOKORO, it.name, it.bytes) }
@@ -306,6 +310,34 @@ class ScreensTest {
         open { text("Compară vocile").performScrollTo().performClick() }
         shot("44-voices")
         run { app.settings.update { it.copy(hdVoices = false, speaker = "af_heart") } }
+        File(context.filesDir, "voices").deleteRecursively()
+    }
+
+    @Test fun `the voice is changed from the player and the book goes on from the same place`() {
+        File(context.filesDir, "voices").deleteRecursively()
+        fill()
+        start(dark = false)
+        val id = ids.getValue("Amintiri din copilărie")
+        run { app.player.play(app.db.books().get(id)!!, Position(2, 4)) }
+        compose.waitUntil(20_000) { waitABit(); app.player.now.value != null }
+        open { first(hasText("Amintiri din copilărie")).performClick() }
+        open { first(hasText("Ascultă")).performClick() }
+        shot("17-player-voice")
+        open { first(hasContentDescription("Vocea: Telefon. Atinge ca să o schimbi.")).performClick() }
+        // Not downloaded yet: offered right here.
+        open { text("Descarcă Liana HD").assertExists() }
+        shot("18-voice-sheet", "Cine citește")
+        val folder = File(context.filesDir, "voices/${HdVoice.LIANA.folder}").apply { mkdirs() }
+        HdVoice.LIANA.files.forEach { f -> java.io.RandomAccessFile(File(folder, f.name), "rw").use { it.setLength(f.bytes) } }
+        compose.runOnUiThread { back.onBackPressed() }
+        val before = app.player.now.value!!.chapter
+        open { first(hasContentDescription("Vocea: Telefon. Atinge ca să o schimbi.")).performClick() }
+        open { text("Liana").performClick() }
+        waitUntil("liana") { run { app.settings.now() }.readsHd }
+        assertEquals(before, app.player.now.value!!.chapter)
+        open { text("Vocea telefonului").performClick() }
+        waitUntil("the phone again") { !run { app.settings.now() }.hdVoices }
+        app.player.pause()
         File(context.filesDir, "voices").deleteRecursively()
     }
 
@@ -533,7 +565,7 @@ class ScreensTest {
         shot("81-side-book")
         open { first(hasText("Ascultă")).performClick() }
         waitUntil("the player") { app.player.now.value != null }
-        for (label in listOf("Somn", "Semn", "Notiță", "Citește")) {
+        for (label in listOf("Somn", "Semn", "Citește")) {
             val node = first(hasText(label) or hasContentDescription(label)).fetchSemanticsNode()
             org.junit.Assert.assertEquals("$label is cut", node.size.height.toFloat(), node.boundsInRoot.height, 1f)
         }
@@ -708,6 +740,7 @@ class ScreensTest {
         start(dark = false)
         // With the language of the phone, which is Romanian here.
         open { first(hasContentDescription("Setări")).performClick() }
+        open { text("Aspect și limbă").performScrollTo().performClick() }
         open { first(hasText("English") and hasClickAction()).performScrollTo().performClick() }
         waitUntil("English") { Texts.english }
         /** Everything on the screen is in English, seen or spoken. */
@@ -720,9 +753,15 @@ class ScreensTest {
             val romanian = words.filter { w -> w != "Română" && w != "Închide foaia" && (w.any { it in "ăâîșțĂÂÎȘȚ„" } || Regex("\\b(carte|pagini|din|citit|pentru|toate|minute pe|Caiet|Gata|Nume)\\b").containsMatchIn(w)) }
             assertTrue("$place: $romanian", romanian.isEmpty() && words.isNotEmpty())
         }
+        open { first(hasContentDescription("Back")).performClick() }
         first(hasText("Reading voice")).assertExists()
         english("settings")
         shot("86-english-settings")
+        for (page in listOf("Reading voice", "Playback", "Pronunciation", "AI summaries and questions", "Backup and sync")) {
+            open { text(page).performScrollTo().performClick() }
+            english("settings, $page")
+            open { first(hasContentDescription("Back")).performClick() }
+        }
         open { first(hasContentDescription("Back")).performClick() }
         english("home")
         shot("87-english-home")
@@ -783,11 +822,9 @@ class ScreensTest {
         fill()
         val book = ids.values.first()
         File(app.filesDir, "voice-notes").mkdirs()
-        app.library.voice.file("a.wav").writeBytes(VoiceNotes.header(0))
+        app.library.voice.file("a.wav").writeBytes(ByteArray(44))
         run { app.db.notes().insert(Note(bookId = book, kind = NoteKind.NOTE, chapter = 0, block = 1, start = 0, endBlock = 1, end = 20, quote = "Paragraful 0.", createdAt = 1, audio = "a.wav")) }
         val note = run { app.db.notes().of(book).first() }.first { it.audio == "a.wav" }
-        run { app.db.notes().fill(note.id, "Un gând spus", 5); app.db.notes().fill(note.id, "Altceva", 6) }
-        assertTrue(run { app.db.notes().of(book).first() }.any { it.text == "Un gând spus" })
         start(dark = false)
         open { first(hasText("Notițe") and hasClickAction()).performClick() }
         open { first(hasText("Ascultă notița")).assertExists() }

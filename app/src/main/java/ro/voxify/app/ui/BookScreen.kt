@@ -207,17 +207,6 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
     )
 }
 
-@Composable
-private fun LinkRow(icon: ImageVector, title: String, text: String, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-
 /** A scanned book becomes one to listen to once its text is recognised. */
 @Composable
 private fun ScanRow(id: String, pictures: Int) {

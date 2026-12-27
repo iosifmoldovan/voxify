@@ -16,7 +16,6 @@ Bifează numai tipurile de mai jos:
 | Tip de date | Collected / Shared | Ephemeral | Optional | Scop | De unde vine |
 |---|---|---|---|---|---|
 | App activity → **Other user-generated content** | Collected | No | **Optional** | App functionality | Pasajele trimise la vocea Google sau la AI și întrebările tale, numai cu cheia sau contul utilizatorului |
-| Audio → **Voice or sound recordings** | Collected | No | **Optional** | App functionality | Notița vocală dată serviciului de vorbire al telefonului ca să fie scrisă |
 | App info and performance → **Diagnostics** | Collected | No | Required | Analytics | Google ML Kit |
 | Device or other IDs → **Device or other IDs** | Collected | No | Required | Analytics | Google ML Kit (identificatori ai instalării) |
 

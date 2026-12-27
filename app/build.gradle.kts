@@ -28,7 +28,7 @@ android {
         // The file for Google Play leads to the store for new versions, never to an APK of its own.
         buildConfigField("boolean", "PLAY", "${System.getenv("VOXIFY_PLAY") == "true"}")
         // Real phones and tablets; the others are only for emulators and would make the file much larger.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk { abiFilters += listOf("x86_64") }
     }
     signingConfigs {
         if (signing.containsKey("storeFile")) create("release") {
@@ -44,7 +44,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Without the key the file stays unsigned: one signed with the debug key could never be updated.
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

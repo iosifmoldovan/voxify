@@ -10,3 +10,12 @@
 
 RoLEX is described by its authors as freely available but has no written licence. Cite it, and ask them before a commercial release:
 B. Lőrincz, E. Irimia, A. Stan, V. Barbu Mititelu, "RoLEX: The development of an extended Romanian lexical dataset and its evaluation at predicting concurrent lexical information", Natural Language Engineering 29(3), 2023.
+
+# English
+
+`EnglishSounds` uses `en-us.txt` and `en-gb.txt` (sorted, a word and its sounds on each line, with other ways of saying it by part of speech) and `en-*-letters.txt` for words that are in no dictionary. They are made in `english`:
+
+- `tables.py` packs the dictionaries of misaki, adds names from the CMU Pronouncing Dictionary and the biblical names in `names.txt`, and leaves out regular forms. Forms that the app would then say otherwise are listed in `back-us.txt` and `back-gb.txt` and kept.
+- `l2s.py <folder> full 2 10` learns which letters make which sounds from these words. It gets about half of unseen words entirely right, stress included.
+
+Compared with misaki itself on 42 000 words from public-domain books, 99.7% are said exactly the same.

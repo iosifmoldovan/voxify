@@ -1,0 +1,17 @@
+name: Kokoro
+on: push
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          python3 -m venv v; . v/bin/activate; pip -q install numpy scipy onnxruntime faster-whisper
+          cd t; R=$(curl -s https://huggingface.co/api/models/onnx-community/Kokoro-82M-v1.0-ONNX | python3 -c "import json,sys; print(json.load(sys.stdin)['sha'])"); echo "REV $R"
+          B=https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/$R
+          for m in model_quantized model_q8f16 model_fp16 model_uint8f16; do curl -sSL -o $m.onnx $B/onnx/$m.onnx; done
+          for v in af_heart af_bella am_michael bf_emma bm_george; do curl -sSL -o $v.bin $B/voices/$v.bin; done
+          curl -sSL -o tokenizer.json $B/tokenizer.json
+          for f in *.onnx *.bin tokenizer.json; do echo "FILE $(stat -c %s $f) $(sha256sum $f)"; done
+          python bench.py model_quantized.onnx model_q8f16.onnx model_fp16.onnx model_uint8f16.onnx

@@ -58,6 +58,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
@@ -317,6 +318,8 @@ class ScreensTest {
     @Test fun `the voice is changed from the player and the book goes on from the same place`() {
         File(context.filesDir, "voices").deleteRecursively()
         fill()
+        // As on a new phone: Google is the wish, but there is no key, so the phone reads.
+        run { app.settings.update { it.copy(naturalVoice = true) } }
         start(dark = false)
         val id = ids.getValue("Amintiri din copilărie")
         run { app.player.play(app.db.books().get(id)!!, Position(2, 4)) }
@@ -327,6 +330,7 @@ class ScreensTest {
         open { first(hasContentDescription("Vocea: Telefon. Atinge ca să o schimbi.")).performClick() }
         // Not downloaded yet: offered right here.
         open { text("Descarcă Liana HD").assertExists() }
+        first(hasText("Vocea telefonului") and isSelected()).assertExists()
         shot("18-voice-sheet", "Cine citește")
         val folder = File(context.filesDir, "voices/${HdVoice.LIANA.folder}").apply { mkdirs() }
         HdVoice.LIANA.files.forEach { f -> java.io.RandomAccessFile(File(folder, f.name), "rw").use { it.setLength(f.bytes) } }

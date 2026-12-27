@@ -135,7 +135,7 @@ fun VoicesScreen(bookId: String?, nav: NavHostController, settings: Settings) {
                 }
             }
             item {
-                VoiceRow(tr("Vocea telefonului", "Phone voice"), !settings.naturalVoice && !settings.hdVoices, playing == PHONE, preparing == PHONE, { play(PHONE, null) }) {
+                VoiceRow(tr("Vocea telefonului", "Phone voice"), !(settings.naturalVoice && settings.hasGoogleKey) && !settings.readsHd, playing == PHONE, preparing == PHONE, { play(PHONE, null) }) {
                     app.scope.launch { app.settings.update { it.copy(naturalVoice = false, hdVoices = false) } }
                 }
             }

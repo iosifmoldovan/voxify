@@ -158,7 +158,7 @@ private val languages get() = listOf(AppLanguage.SYSTEM to tr("Ca telefonul", "S
 
 private fun voiceSummary(s: Settings) = when {
     s.naturalVoice && s.hasGoogleKey -> "Google · ${s.voice}"
-    s.naturalVoice -> tr("Google, fără cheie încă", "Google, no key yet")
+    s.naturalVoice -> tr("Vocea telefonului · Google cere o cheie", "Phone voice · Google needs a key")
     s.hdVoices -> hdName
     else -> tr("Vocea telefonului", "Phone voice")
 }

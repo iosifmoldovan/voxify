@@ -64,7 +64,7 @@ fun VoiceSheet(lang: Lang, settings: Settings, onClose: () -> Unit, onSettings: 
             if (hd == HdVoice.LIANA) Reader("Liana", tr("HD offline · femeie", "HD offline · woman"), settings.readsHd) { choose { it.copy(naturalVoice = false, hdVoices = true) } }
             else Speaker.entries.forEach { who -> Reader(who.label, "HD offline · ${who.about}", settings.readsHd && settings.speaker == who.id) { choose { it.copy(naturalVoice = false, hdVoices = true, speaker = who.id) } } }
         }
-        Reader(tr("Vocea telefonului", "Phone voice"), tr("Fără internet, mai robotică", "Offline, more robotic"), !settings.naturalVoice && (!settings.hdVoices || status != ModelStatus.Ready)) { choose { it.copy(naturalVoice = false, hdVoices = false) } }
+        Reader(tr("Vocea telefonului", "Phone voice"), tr("Fără internet, mai robotică", "Offline, more robotic"), !(settings.naturalVoice && settings.hasGoogleKey) && !(settings.readsHd && status == ModelStatus.Ready)) { choose { it.copy(naturalVoice = false, hdVoices = false) } }
         if (settings.hasGoogleKey) {
             // The one in use is always there; the others only when asked for.
             val shown = if (all) naturalVoices else naturalVoices.filter { it.id == settings.voice }.ifEmpty { naturalVoices.take(1) }

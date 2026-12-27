@@ -52,6 +52,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -167,7 +168,7 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
             ScreenTitle(tr("Bibliotecă", "Library")) {
                 if (all.isNotEmpty()) IconButton({ categories = true }) { Icon(Icons.Rounded.CreateNewFolder, tr("Categorii", "Categories")) }
                 IconButton(photograph) { Icon(Icons.Rounded.PhotoCamera, tr("Fotografiază pagini", "Photograph pages")) }
-                if (all.isNotEmpty()) AddButton(add)
+                if (all.isNotEmpty()) FilledIconButton(add) { Icon(Icons.Rounded.Add, tr("Adaugă cărți", "Add books")) }
             }
         }
         import?.let { state -> full { ImportCard(state) } }

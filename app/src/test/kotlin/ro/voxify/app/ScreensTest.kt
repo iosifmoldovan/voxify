@@ -325,7 +325,7 @@ class ScreensTest {
         open { text("Bibliotecă").performClick() }
         shot("45-library-categories")
         open { first(hasContentDescription("Categorii")).performClick() }
-        shot("46-categories")
+        shot("46-categories", "Cărțile noi intră singure în categoria care li se potrivește. Ca să le muți, ține apăsat pe o carte în bibliotecă.")
         open { first(hasSetTextAction() and hasText("Categorie nouă")).performTextInput("De vacanță") }
         open { first(hasContentDescription("Creează categoria")).performClick() }
         for (title in listOf("Ion", "Baltagul")) open { first(hasText(title) and hasClickAction()).performScrollTo().performClick() }

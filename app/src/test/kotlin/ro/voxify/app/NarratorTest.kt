@@ -121,7 +121,8 @@ class NarratorTest {
 
     @Test fun `each language has its own offline voice, and each speaker its own recordings`() {
         useLiana()
-        val english = world.run { world.library.open(world.book(world.text("e.txt", "The old man closed the door quietly and sat down.\n\nIt was a quiet winter evening in the village, and nobody said a word.")).id)!! }
+        val added = world.book(world.text("e.txt", "The old man closed the door quietly and sat down.\n\nIt was a quiet winter evening in the village, and nobody said a word."))
+        val english = world.run { world.library.open(added.id)!! }
         val chunk = english.chunks(0, short = true)[0]
         val first = world.run { narrator.audio(english, chunk) }
         assertTrue(liana.said.isEmpty())

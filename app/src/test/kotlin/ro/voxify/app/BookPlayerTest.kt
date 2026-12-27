@@ -113,7 +113,8 @@ class BookPlayerTest {
         val at = player.now.value!!.position
         useLiana()
         waitUntil("liana") { liana.said.isNotEmpty() && player.isPlaying }
-        assertEquals(at.block, player.now.value!!.position.block)
+        // The voice may have gone on by a paragraph meanwhile.
+        assertTrue(player.now.value!!.position.block in at.block..at.block + 1)
         assertEquals(1, player.now.value!!.chapter)
         val phoneSaid = voice.said.size
         waitUntil("more of liana") { liana.said.size > 2 }

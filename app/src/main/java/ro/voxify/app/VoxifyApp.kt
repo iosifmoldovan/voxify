@@ -76,6 +76,7 @@ class VoxifyApp : Application() {
         super.onCreate()
         Texts.use(AppLanguage.SYSTEM)
         scope.launch { settings.flow.collect { Texts.use(it.language) } }
+        scope.launch { runCatching { SelfTest(this@VoxifyApp).run() }.onFailure { android.util.Log.e("SELFTEST", "BROKEN", it) } }
         scope.launch { library.books.collect { all -> fingerprints = all.associate { it.id to it.fingerprint } } }
     }
 }

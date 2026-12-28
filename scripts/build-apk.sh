@@ -22,8 +22,29 @@ find_java() {
 find_sdk() {
     local home
     for home in "${ANDROID_HOME:+$(unixy "$ANDROID_HOME")}" "${LOCALAPPDATA:+$(unixy "$LOCALAPPDATA")/Android/Sdk}" "$HOME/Android/Sdk"; do
-        if [ -n "$home" ] && [ -d "$home" ]; then printf '%s' "$home"; return; fi
+        if [ -n "$home" ] && [ -s "$home/licenses/android-sdk-license" ]; then printf '%s' "$home"; return; fi
     done
+}
+
+# Only Google's small command line tools; the build then fetches the parts it needs. The licences are for a person to read and accept.
+install_sdk() {
+    local sdk="$1" tools="$1/cmdline-tools/latest" answer temp
+    [ -n "${LOCALAPPDATA:-}" ] || stop "lipsește Android SDK: https://developer.android.com/studio"
+    if ! [ -f "$tools/bin/sdkmanager.bat" ]; then
+        echo "Lipsește Android SDK. Îl pot instala din site-ul Google, fără Android Studio, în $(native "$sdk") (cam 1 GB cu tot cu piesele pentru build)."
+        read -r -p "Îl instalez? [d/n] " answer
+        [[ "$answer" == [dDyY]* ]] || stop "fără Android SDK nu pot face APK-ul"
+        temp="$(mktemp -d)"
+        curl -fL --progress-bar -o "$temp/tools.zip" "https://dl.google.com/android/repository/commandlinetools-win-14742923_latest.zip" || stop "nu am putut descărca Android SDK"
+        unzip -q "$temp/tools.zip" -d "$temp" || stop "arhiva Android SDK e stricată. Încearcă din nou"
+        mkdir -p "$sdk/cmdline-tools"
+        mv "$temp/cmdline-tools" "$tools"
+        rm -rf "$temp"
+    fi
+    echo
+    echo "Urmează licențele Google. Citește-le și răspunde cu y la fiecare, dacă ești de acord."
+    "$tools/bin/sdkmanager.bat" --licenses || true
+    [ -s "$sdk/licenses/android-sdk-license" ] || stop "licențele Android SDK nu au fost acceptate"
 }
 
 # In a function, so that updating this very file while it runs does no harm.
@@ -35,7 +56,9 @@ main() {
     command -v gh >/dev/null || stop "lipsește GitHub CLI: https://cli.github.com"
     gh api "repos/$repo" --jq .full_name >/dev/null || stop "GitHub CLI nu are acces la $repo. Rulează: gh auth login (cu contul iosifmoldovan)"
     java="$(find_java)"; [ -n "$java" ] || stop "lipsește un JDK 21. Rulează: winget install EclipseAdoptium.Temurin.21.JDK, apoi încearcă din nou"
-    sdk="$(find_sdk)"; [ -n "$sdk" ] || stop "lipsește Android SDK. Instalează Android Studio și deschide-l o dată: https://developer.android.com/studio"
+    export JAVA_HOME="$(native "$java")"
+    sdk="$(find_sdk)"
+    if [ -z "$sdk" ]; then sdk="$(unixy "${LOCALAPPDATA:-}")/Android/Sdk"; install_sdk "$sdk"; fi
 
     git fetch -q origin main
     [ -z "$(git status --porcelain --untracked-files=no)" ] || stop "sunt modificări nesalvate în $(pwd)"
@@ -46,7 +69,7 @@ main() {
     if gh api "repos/$repo/releases/tags/v1.0.$number" >/dev/null 2>&1; then stop "versiunea 1.0.$number este deja publicată"; fi
 
     echo "Fac versiunea 1.0.$number. Prima dată poate dura 10-20 de minute."
-    export JAVA_HOME="$(native "$java")" ANDROID_HOME="$(native "$sdk")" VOXIFY_SIGNING="$(native "$keys")" VOXIFY_BUILD="$number"
+    export ANDROID_HOME="$(native "$sdk")" VOXIFY_SIGNING="$(native "$keys")" VOXIFY_BUILD="$number"
     bash ./gradlew :app:assembleRelease --console=plain || stop "build-ul nu a reușit. Trimite-i lui Claude ultimele 30 de rânduri de mai sus"
     apk="app/build/outputs/apk/release/app-release.apk"
     [ -f "$apk" ] || stop "APK-ul nu a ieșit semnat"

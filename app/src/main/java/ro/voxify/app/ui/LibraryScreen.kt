@@ -157,10 +157,10 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
 
     // In the order they were added, books are one list: in groups the newest would be lost among the others again.
     val grouping = if (settings.sort == BookSort.ADDED) Grouping.NONE else settings.grouping
-    val groups = remember(shown, grouping, collections, inCollections, inLanguage, chosen, byAuthor, query) {
+    val groups = remember(shown, grouping, target, collections, inCollections, inLanguage, chosen, byAuthor, query) {
         if (query.isNotBlank()) listOf(BookGroup("", null, shown)) else {
             val by = grouping.takeIf { chosen == null && byAuthor == null } ?: Grouping.NONE
-            justAdded(shown, by) + grouped(shown, by, collections, inCollections, apart = inLanguage == null && languages.size > 1)
+            (if (target == null) justAdded(shown, by) else emptyList()) + grouped(shown, by, collections, inCollections, apart = inLanguage == null && languages.size > 1)
         }
     }
     fun tap(book: Book) { picked?.let { now -> picked = if (book.id in now) now - book.id else now + book.id } ?: nav.navigate("book/${book.id}") }

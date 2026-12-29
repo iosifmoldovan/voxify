@@ -41,11 +41,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -134,6 +136,7 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
     /** The category they go to, if it is known already. */
     var target by rememberSaveable { mutableStateOf<Long?>(null) }
     var moving by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
     val message = LocalMessage.current
     BackHandler(picked != null) { picked = null; target = null }
     var menu by remember { mutableStateOf(false) }
@@ -152,8 +155,13 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
     val inLanguage = language?.takeIf { languages.size > 1 && it in languages }
     val shown = all.filter { (inLanguage == null || it.lang == inLanguage) && it.on(shelf) && (chosen == null || it.id in chosen) && (byAuthor == null || it.isBy(byAuthor)) && matches(it, query) }.sortedWith(settings.sort.order())
 
-    val groups = remember(shown, settings.grouping, collections, inCollections, inLanguage, chosen, byAuthor, query) {
-        if (query.isNotBlank()) listOf(BookGroup("", null, shown)) else grouped(shown, settings.grouping.takeIf { chosen == null && byAuthor == null } ?: Grouping.NONE, collections, inCollections, apart = inLanguage == null && languages.size > 1)
+    // In the order they were added, books are one list: in groups the newest would be lost among the others again.
+    val grouping = if (settings.sort == BookSort.ADDED) Grouping.NONE else settings.grouping
+    val groups = remember(shown, grouping, collections, inCollections, inLanguage, chosen, byAuthor, query) {
+        if (query.isNotBlank()) listOf(BookGroup("", null, shown)) else {
+            val by = grouping.takeIf { chosen == null && byAuthor == null } ?: Grouping.NONE
+            justAdded(shown, by) + grouped(shown, by, collections, inCollections, apart = inLanguage == null && languages.size > 1)
+        }
     }
     fun tap(book: Book) { picked?.let { now -> picked = if (book.id in now) now - book.id else now + book.id } ?: nav.navigate("book/${book.id}") }
 
@@ -189,9 +197,11 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
                                 DropdownMenuItem({ Text(label) }, { menu = false; app.scope.launch { app.settings.update { it.copy(sort = sort) } } }, trailingIcon = { if (sort == settings.sort) Icon(Icons.Rounded.Check, tr("Aleasă", "Chosen")) })
                             }
                             HorizontalDivider()
-                            groupings.forEach { (grouping, label) ->
-                                DropdownMenuItem({ Text(label) }, { menu = false; app.scope.launch { app.settings.update { it.copy(grouping = grouping) } } }, trailingIcon = { if (grouping == settings.grouping) Icon(Icons.Rounded.Check, tr("Aleasă", "Chosen")) })
+                            groupings.forEach { (by, label) ->
+                                DropdownMenuItem({ Text(label) }, { menu = false; app.scope.launch { app.settings.update { it.copy(grouping = by, sort = if (it.sort == BookSort.ADDED) BookSort.RECENT else it.sort) } } }, trailingIcon = { if (by == grouping) Icon(Icons.Rounded.Check, tr("Aleasă", "Chosen")) })
                             }
+                            HorizontalDivider()
+                            DropdownMenuItem({ Text(tr("Alege cărți: mută sau șterge", "Choose books: move or delete")) }, { menu = false; target = null; picked = emptyList() })
                         }
                     }
                 }
@@ -215,7 +225,7 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
         groups.forEachIndexed { i, group ->
             if (group.language != null) full { Text(if (group.language == Lang.RO) tr("Cărți în română", "Books in Romanian") else tr("Cărți în engleză", "Books in English"), Modifier.padding(top = if (i == 0) 0.dp else 14.dp), style = MaterialTheme.typography.headlineSmall) }
             if (group.title.isNotEmpty()) full {
-                GroupTitle(group, onOpen = group.category?.let { id -> { shelf = Shelf.ALL; collectionId = id } }, onPlace = if (group.loose && picked == null) ({
+                GroupTitle(group, onOpen = if (group.fresh) ({ app.scope.launch { app.settings.update { it.copy(sort = BookSort.ADDED) } } }) else group.category?.let { id -> { shelf = Shelf.ALL; collectionId = id } }, onPlace = if (group.loose && picked == null) ({
                     app.scope.launch {
                         val n = app.library.placeAll()
                         message(if (n == 0) tr("Nu mi-am dat seama unde merg. Ține apăsat pe o carte și mut-o tu.", "It isn't clear where they belong. Press and hold a book and move it yourself.") else tr("Am așezat ${count(n.toLong(), "carte", "cărți")}.", "Placed ${count(n.toLong(), "book", "books")}."))
@@ -231,7 +241,7 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
     }
         picked?.let { ids ->
             val into = collections.firstOrNull { it.id == target }
-            PickBar(ids.size, into?.name, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 12.dp), onClose = { picked = null; target = null }) {
+            PickBar(ids.size, into?.name, Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = padding.calculateBottomPadding() + 12.dp), onClose = { picked = null; target = null }, onDelete = { deleting = true }) {
                 if (into == null) moving = true
                 else { app.scope.launch { app.library.moveToCategory(ids, into.id) }; picked = null; target = null; shelf = Shelf.ALL; collectionId = into.id }
             }
@@ -247,6 +257,21 @@ fun LibraryScreen(nav: NavHostController, settings: Settings, padding: PaddingVa
             message(if (id == null) tr("Scoase din categorii.", "Taken out of their categories.") else tr("Mutate în „${name.orEmpty()}”.", "Moved to “${name.orEmpty()}”."))
         }
     }
+    if (deleting) {
+        val gone = all.filter { it.id in picked.orEmpty() }
+        AlertDialog(
+            { deleting = false }, title = { Text(gone.singleOrNull()?.let { tr("Ștergi „${it.title}”?", "Delete “${it.title}”?") } ?: tr("Ștergi ${count(gone.size.toLong(), "carte", "cărți")}?", "Delete ${count(gone.size.toLong(), "book", "books")}?")) },
+            text = { Text(tr("Se șterg și notițele, și înregistrările audio din aplicație. Fișierele originale de pe telefon rămân neatinse.", "Notes and the app's audio recordings are deleted too. The original files on your phone are not touched.")) },
+            confirmButton = {
+                TextButton({
+                    deleting = false; picked = null; target = null
+                    app.removeBooks(gone)
+                    message(if (gone.size == 1) tr("Cartea a fost ștearsă.", "The book was deleted.") else tr("Am șters ${count(gone.size.toLong(), "carte", "cărți")}.", "Deleted ${count(gone.size.toLong(), "book", "books")}."))
+                }) { Text(tr("Șterge", "Delete"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton({ deleting = false }) { Text(tr("Renunță", "Cancel")) } },
+        )
+    }
     editing?.let { EditCollectionDialog(it) { editing = null } }
     if (authors) AuthorsSheet(all, { authors = false }) { authors = false; author = it }
 }
@@ -257,7 +282,16 @@ private val groupings get() = listOf(Grouping.CATEGORY to tr("Grupate pe categor
 private fun languageName(lang: Lang) = if (lang == Lang.RO) tr("Română", "Romanian") else tr("Engleză", "English")
 
 /** Books under one title. [language] is set on the first group of each language; [loose] ones are in no category. */
-private class BookGroup(val title: String, val language: Lang?, val books: List<Book>, val category: Long? = null, val loose: Boolean = false)
+private class BookGroup(val title: String, val language: Lang?, val books: List<Book>, val category: Long? = null, val loose: Boolean = false, val fresh: Boolean = false)
+
+/** The newest books that have not been opened yet, above the groups, so that a book just added need not be looked for. */
+private fun justAdded(books: List<Book>, by: Grouping): List<BookGroup> {
+    // A few books are seen at a glance anyway.
+    if (by == Grouping.NONE || books.size <= 6) return emptyList()
+    val since = System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
+    val new = books.filter { it.openedAt == null && !it.isStarted && it.addedAt > since }.sortedByDescending { it.addedAt }.take(3)
+    return if (new.isEmpty()) emptyList() else listOf(BookGroup(tr("Adăugate recent", "Recently added"), null, new, fresh = true))
+}
 
 private fun grouped(books: List<Book>, by: Grouping, collections: List<Collection>, inside: List<CollectionBook>, apart: Boolean): List<BookGroup> {
     if (by == Grouping.NONE || books.isEmpty()) return listOf(BookGroup("", null, books))
@@ -278,18 +312,19 @@ private fun grouped(books: List<Book>, by: Grouping, collections: List<Collectio
 @Composable
 private fun GroupTitle(group: BookGroup, onOpen: (() -> Unit)?, onPlace: (() -> Unit)?) = Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(if (onOpen != null) Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onOpen) else Modifier), verticalAlignment = Alignment.CenterVertically) {
     Text(group.title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(" · ${group.books.size}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (!group.fresh) Text(" · ${group.books.size}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (onOpen != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     if (onPlace != null) { Spacer(Modifier.weight(1f)); TextButton(onPlace) { Text(tr("Aranjează automat", "Sort them for me")) } }
 }
 
 /** What to do with the books that are being chosen. */
 @Composable
-private fun PickBar(n: Int, into: String?, modifier: Modifier, onClose: () -> Unit, onMove: () -> Unit) =
+private fun PickBar(n: Int, into: String?, modifier: Modifier, onClose: () -> Unit, onDelete: () -> Unit, onMove: () -> Unit) =
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 6.dp) {
         Row(Modifier.padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClose) { Icon(Icons.Rounded.Close, tr("Renunță la alegere", "Stop choosing")) }
-            Text(if (into != null && n == 0) tr("Atinge cărțile pentru „$into”", "Tap the books for “$into”") else tr(if (n == 1) "1 aleasă" else "$n alese", "$n chosen"), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (n == 0) { if (into != null) tr("Atinge cărțile pentru „$into”", "Tap the books for “$into”") else tr("Atinge cărțile", "Tap the books") } else tr(if (n == 1) "1 aleasă" else "$n alese", "$n chosen"), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (into == null) IconButton(onDelete, enabled = n > 0) { Icon(Icons.Rounded.Delete, tr("Șterge cărțile alese", "Delete the chosen books")) }
             Button(onMove, enabled = n > 0) { Text(if (into != null) tr("Pune aici", "Put here") else tr("Mută în…", "Move to…")) }
         }
     }

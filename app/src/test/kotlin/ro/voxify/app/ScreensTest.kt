@@ -374,6 +374,33 @@ class ScreensTest {
         assertEquals(1, run { app.library.collectionBooks.first() }.count { it.bookId == ids.getValue("Ion") })
     }
 
+    @Test fun `new books come first and several can be deleted together`() {
+        fill()
+        start(dark = false)
+        open { text("Bibliotecă").performClick() }
+        // The one added last is in the first group, above the categories.
+        val top = compose.onAllNodes(hasText("Hanu Ancuței")).onFirst().fetchSemanticsNode().boundsInRoot.top
+        assertTrue(top < compose.onAllNodes(hasText("Clasici români")).fetchSemanticsNodes().last().boundsInRoot.top)
+        shot("48-library-new")
+        open { first(hasText("Adăugate recent") and hasClickAction()).performClick() }
+        waitUntil("newest first") { run { app.settings.now() }.sort == ro.voxify.app.data.BookSort.ADDED }
+        repeat(3) { waitABit() }
+        first(hasText("Hanu Ancuței") and hasClickAction()).assertExists()
+        assertEquals(0, compose.onAllNodes(hasText("Fără categorie")).fetchSemanticsNodes().size)
+        shot("49-library-by-date")
+        open { first(hasText("Hanu Ancuței") and hasClickAction()).performTouchInput { longClick() } }
+        open { first(hasText("Ion") and hasClickAction()).performClick() }
+        shot("50-library-choosing")
+        open { first(hasContentDescription("Șterge cărțile alese")).performClick() }
+        open { text("Renunță").performClick() }
+        assertEquals(9, run { app.library.books.first() }!!.size)
+        open { first(hasContentDescription("Șterge cărțile alese")).performClick() }
+        open { text("Șterge").performClick() }
+        waitUntil("two books gone") { run { app.library.books.first() }!!.size == 7 }
+        assertTrue(run { app.library.books.first() }!!.none { it.title == "Ion" || it.title == "Hanu Ancuței" })
+        assertTrue(!File(context.filesDir, "books/${ids.getValue("Ion")}").exists())
+    }
+
     @Test fun `large letters still fit`() {
         RuntimeEnvironment.setFontScale(1.5f)
         fill()

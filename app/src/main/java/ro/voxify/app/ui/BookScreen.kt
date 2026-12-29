@@ -66,6 +66,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ro.voxify.app.VoxifyApp
 import ro.voxify.app.app
 import ro.voxify.app.data.Book
 import ro.voxify.app.data.OpenBook
@@ -202,9 +203,15 @@ fun BookScreen(id: String, nav: NavHostController, settings: Settings, padding: 
     if (deleting) AlertDialog(
         { deleting = false }, title = { Text(tr("Ștergi „${book.title}”?", "Delete “${book.title}”?")) },
         text = { Text(if (book.isAudio) tr("Se șterg și notițele, și copia înregistrării din aplicație. Fișierul original de pe telefon rămâne neatins.", "Its notes and the app's copy of the recording are deleted too. The original file on your phone is not touched.") else tr("Se șterg și notițele, și înregistrările audio ale acestei cărți. Fișierul original de pe telefon rămâne neatins.", "Its notes and audio recordings are deleted too. The original file on your phone is not touched.")) },
-        confirmButton = { TextButton({ deleting = false; app.downloads.cancel(id); TextScan.cancel(app, id); app.player.close(id); nav.popBackStack(); app.scope.launch { app.library.delete(book) } }) { Text(tr("Șterge", "Delete"), color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton({ deleting = false; nav.popBackStack(); app.removeBooks(listOf(book)) }) { Text(tr("Șterge", "Delete"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ deleting = false }) { Text(tr("Renunță", "Cancel")) } },
     )
+}
+
+/** Takes books out of the library, and stops whatever is still being done with them. */
+fun VoxifyApp.removeBooks(books: List<Book>) {
+    books.forEach { downloads.cancel(it.id); TextScan.cancel(this, it.id); player.close(it.id) }
+    scope.launch { books.forEach { library.delete(it) } }
 }
 
 /** A scanned book becomes one to listen to once its text is recognised. */

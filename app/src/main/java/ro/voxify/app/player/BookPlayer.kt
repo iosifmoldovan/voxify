@@ -300,6 +300,9 @@ class BookPlayer(
         save()
     }
 
+    /** The reader is done with this book for now: nothing stays on the screen, and it goes on from here next time. */
+    fun putAway() { save(); close() }
+
     fun close(bookId: String? = null) {
         if (bookId != null && loaded?.book?.id != bookId) return
         loading?.cancel()

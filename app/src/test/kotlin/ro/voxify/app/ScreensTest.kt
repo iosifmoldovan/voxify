@@ -16,6 +16,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.performTouchInput
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -400,6 +401,29 @@ class ScreensTest {
         waitUntil("two books gone") { run { app.library.books.first() }!!.size == 7 }
         assertTrue(run { app.library.books.first() }!!.none { it.title == "Ion" || it.title == "Hanu Ancuței" })
         assertTrue(!File(context.filesDir, "books/${ids.getValue("Ion")}").exists())
+    }
+
+    @Test fun `a book that is playing can be put away`() {
+        fill()
+        start(dark = false)
+        val id = ids.getValue("Ion")
+        fun listen() {
+            run { app.player.play(app.db.books().get(id)!!, Position(2, 4)) }
+            compose.waitUntil(20_000) { waitABit(); app.player.now.value != null }
+            repeat(4) { waitABit() }
+        }
+        open { text("Bibliotecă").performClick() }
+        listen()
+        compose.runOnUiThread { app.player.pause() }
+        repeat(4) { waitABit() }
+        shot("19-mini-paused")
+        open { first(hasContentDescription("Oprește cartea")).performClick() }
+        assertEquals(null, app.player.now.value)
+        waitUntil("the place is kept") { run { app.db.books().get(id)!! }.let { it.chapter == 2 && it.block == 4 } }
+        // Pushed to the side, also while it plays.
+        listen()
+        open { first(hasText("Capitolul 2") and hasClickAction()).performTouchInput { swipeLeft() } }
+        waitUntil("pushed away") { app.player.now.value == null }
     }
 
     @Test fun `large letters still fit`() {

@@ -1,5 +1,9 @@
 package ro.voxify.app.ui
 
+import androidx.compose.runtime.key
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
@@ -213,13 +217,16 @@ private const val BAR = 250
 private fun ScreenPad(padding: PaddingValues, content: @Composable () -> Unit) =
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).windowInsetsPadding(safe(WindowInsetsSides.Horizontal)).consumeWindowInsets(padding).imePadding()) { content() }
 
-/** What is playing, on every screen: a touch opens the player. */
+/** What is playing, on every screen: a touch opens the player, a push to the side puts the book away. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun MiniPlayer(now: NowPlaying, skipSeconds: Int, onOpen: () -> Unit, onToggle: () -> Unit, bottomInset: Boolean) {
     val app = LocalContext.current.app
     val books by app.library.books.collectAsStateWithLifecycle(emptyList())
     val book = books.firstOrNull { it.id == now.bookId }
-    Surface(
+    val message = LocalMessage.current
+    fun stop() { app.player.putAway(); message(tr("Am oprit cartea. Locul tău este păstrat.", "The book is stopped. Your place is kept.")) }
+    key(now.bookId) { SwipeToDismissBox(rememberSwipeToDismissBoxState(), backgroundContent = {}, onDismiss = { stop() }) { Surface(
         onOpen, Modifier.then(if (bottomInset) Modifier.navigationBarsPadding() else Modifier).padding(horizontal = 8.dp, vertical = 6.dp),
         shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 6.dp,
     ) {
@@ -230,12 +237,14 @@ fun MiniPlayer(now: NowPlaying, skipSeconds: Int, onOpen: () -> Unit, onToggle: 
                     Text(now.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(now.error ?: now.chapterTitle, style = MaterialTheme.typography.bodySmall, color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton({ app.player.jump(-app.player.skipMs) }) { Icon(Icons.Rounded.Replay, tr("Înapoi $skipSeconds secunde", "Back $skipSeconds seconds")) }
+                // Nobody goes back while nothing is heard; that is when one may want the bar gone.
+                if (!now.playing && !now.preparing) IconButton(::stop) { Icon(Icons.Rounded.Close, tr("Oprește cartea", "Stop this book")) }
+                else IconButton({ app.player.jump(-app.player.skipMs) }) { Icon(Icons.Rounded.Replay, tr("Înapoi $skipSeconds secunde", "Back $skipSeconds seconds")) }
                 PlayButton(now, onToggle, Modifier.size(48.dp))
             }
             ProgressLine(if (now.chapterMs == 0L) 0f else now.elapsedMs.toFloat() / now.chapterMs, color = MaterialTheme.colorScheme.tertiary, height = 3.dp)
         }
-    }
+    } } }
 }
 
 @Composable

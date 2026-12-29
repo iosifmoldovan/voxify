@@ -369,6 +369,7 @@ class ScreensTest {
         shot("47-choosing")
         open { text("Pune aici").performClick() }
         val made = run { app.library.collections.first() }.first { it.name == "De vacanță" }.id
+        waitUntil("both moved") { run { app.library.collectionBooks.first() }.count { it.collectionId == made } == 2 }
         assertEquals(setOf("Ion", "Baltagul").map(ids::getValue).toSet(), run { app.library.collectionBooks.first() }.filter { it.collectionId == made }.map { it.bookId }.toSet())
         // They have left the category they were in.
         assertEquals(1, run { app.library.collectionBooks.first() }.count { it.bookId == ids.getValue("Ion") })

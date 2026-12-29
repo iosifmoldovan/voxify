@@ -423,7 +423,9 @@ class ScreensTest {
         // Pushed to the side, also while it plays.
         listen()
         open { first(hasText("Capitolul 2") and hasClickAction()).performTouchInput { swipeLeft() } }
-        waitUntil("pushed away") { app.player.now.value == null }
+        shot("20-mini-pushed")
+        repeat(60) { if (app.player.now.value != null) { compose.mainClock.advanceTimeBy(50); compose.waitForIdle(); waitABit() } }
+        assertEquals(null, app.player.now.value)
     }
 
     @Test fun `large letters still fit`() {
